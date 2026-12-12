@@ -9,8 +9,8 @@
 //
 // A theme is a folder with theme.json; see rust/themes/README.md for the format.
 (function () {
-  const PARTS = ["panel", "card", "cardFocus", "button", "buttonFocus", "buttonActive", "buttonPrimary", "input", "pill", "meter"];
-  const FALLBACK = "night";
+  const PARTS = ["panel", "card", "cardFocus", "button", "buttonFocus", "buttonActive", "buttonPrimary", "buttonPrimaryActive", "input", "pill", "meter"];
+  const FALLBACK = "flat-blue";
   const BASE_W = 480; // art pixels the UI needs across ...
   const BASE_H = 300; // ... and down, at the smallest useful size
   const objectUrls = [];
@@ -74,12 +74,13 @@
       background: "#14141c", text: "#f2f2f2", muted: "#a0a0b4", accent: "#ff8c1a", accentText: "#1b1b24",
       ok: "#6ee04a", warn: "#ffd23f", danger: "#e8424b", line: "#3a3a50"
     }, theme.colors || {});
-    for (const [k, v] of Object.entries(colors)) vars["--c-" + k] = String(v);
+    // camelCase names become kebab-case: labelOk -> --c-label-ok.
+    for (const [k, v] of Object.entries(colors)) vars["--c-" + k.replace(/[A-Z]/g, c => "-" + c.toLowerCase())] = String(v);
 
     const parts = theme.parts || {};
     for (const name of PARTS) {
       // A missing state falls back to its base part (buttonFocus -> button, ...).
-      const part = parts[name] || parts[name.replace(/(Focus|Active|Primary)$/, "")];
+      const part = parts[name] || parts[name.replace(/(Focus|Active)$/, "")] || parts[name.replace(/(Focus|Active|Primary)+$/, "")];
       const key = "--" + name.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
       if (!part || !part.image) {
         vars[key + "-img"] = "none";
@@ -96,9 +97,11 @@
       vars[key + "-img"] = `url("${img.url}")`;
       vars[key + "-slice"] = slice.join(" ") + " fill";
       vars[key + "-bw"] = slice.map(px).join(" ");
+      ["t", "r", "b", "l"].forEach((side, i) => { vars[key + "-bw" + side] = px(slice[i]); });
       vars[key + "-pad"] = pad.map(px).join(" ");
       vars[key + "-repeat"] = part.edges === "repeat" ? "repeat" : "stretch";
-      if (part.text) vars[key + "-text"] = String(part.text);
+      vars[key + "-text"] = part.text ? String(part.text) : "initial";
+      vars[key + "-muted"] = part.muted ? String(part.muted) : "initial";
     }
 
     if (theme.background && theme.background.image) {
@@ -111,6 +114,46 @@
     } else {
       vars["--bg-img"] = "none";
     }
+
+    // Selection marker: an image (or animation) drawn around whatever has focus, such as
+    // corner brackets. Its frames are 9-sliced too, so only the corners show at any size.
+    const focus = theme.focus;
+    let anim = "";
+    document.documentElement.classList.toggle("has-focus-marker", !!(focus && Array.isArray(focus.frames) && focus.frames.length));
+    if (focus && Array.isArray(focus.frames) && focus.frames.length) {
+      const urls = [];
+      for (const f of focus.frames) {
+        try { urls.push((await partUrl(id, typeof f === "string" ? { image: f } : f)).url); } catch (e) { console.warn(e.message); }
+      }
+      const slice = Math.max(1, Math.round(Number(focus.slice) || 8));
+      vars["--focus-slice"] = String(slice);
+      vars["--focus-bw"] = px(slice);
+      vars["--focus-outset"] = px(Math.round(Number(focus.outset) || 0));
+      vars["--focus-img"] = urls.length ? `url("${urls[0]}")` : "none";
+      if (urls.length > 1) {
+        const fps = Number(focus.fps) > 0 ? Number(focus.fps) : 8;
+        const steps = urls.map((u, i) => `${(i * 100 / urls.length).toFixed(3)}% { border-image-source: url("${u}"); }`).join("\n");
+        anim = `@keyframes arcade-focus {\n${steps}\n}\n:root { --focus-anim: arcade-focus ${(urls.length / fps).toFixed(3)}s steps(1, end) infinite; }`;
+      }
+    }
+    let style = document.getElementById("theme-anim");
+    if (!style) { style = document.createElement("style"); style.id = "theme-anim"; document.head.append(style); }
+    style.textContent = anim;
+
+    // Small icons: the on/off marks on toggle settings.
+    const icons = theme.icons || {};
+    let hasToggles = false;
+    for (const [name, key] of [["toggleOn", "--icon-toggle-on"], ["toggleOff", "--icon-toggle-off"]]) {
+      if (!icons[name]) continue;
+      try {
+        const icon = await partUrl(id, typeof icons[name] === "string" ? { image: icons[name] } : icons[name]);
+        vars[key] = `url("${icon.url}")`;
+        vars[key + "-w"] = px(icon.w);
+        vars[key + "-h"] = px(icon.h);
+        hasToggles = true;
+      } catch (e) { console.warn(e.message); }
+    }
+    document.documentElement.classList.toggle("has-toggle-icons", hasToggles);
 
     const font = theme.font || {};
     fontPx = Number(font.size) > 0 ? Number(font.size) : 8;
@@ -127,7 +170,9 @@
     vars["--font-px"] = String(fontPx);
     vars["--line-px"] = String(Number(font.lineHeight) > 0 ? Number(font.lineHeight) : Math.round(fontPx * 1.5));
 
+    // Clear what the previous theme set, so nothing of it leaks into this one.
     const root = document.documentElement.style;
+    for (const name of Array.from(root)) if (name.startsWith("--") && name !== "--px" && name !== "--k") root.removeProperty(name);
     for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
     document.documentElement.dataset.theme = id;
     document.documentElement.style.colorScheme = theme.dark === false ? "light" : "dark";

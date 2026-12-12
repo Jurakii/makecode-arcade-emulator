@@ -23,7 +23,7 @@ fn default_true() -> bool {
     true
 }
 fn default_theme() -> String {
-    "night".into()
+    "flat-blue".into()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -189,7 +189,7 @@ mod tests {
         let store = Store::open(dir.path()).unwrap();
         let s = store.settings();
         assert!(!s.auto_update && s.verbose && s.save_missing_on_start && !s.redownload_on_start);
-        assert_eq!(s.theme, "night");
+        assert_eq!(s.theme, "flat-blue");
         let mut patch = Map::new();
         patch.insert("theme".into(), "day".into());
         let s = store.update_settings(&patch).unwrap();
