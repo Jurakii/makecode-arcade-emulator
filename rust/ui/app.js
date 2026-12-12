@@ -294,27 +294,14 @@
     if (card) card.focus();
   }
 
+  // The web view gives dropped files to the app, which passes on their paths.
   function setUpDrop() {
-    let depth = 0;
     const overlay = $("drop-overlay");
-    const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
-    document.addEventListener("dragenter", e => {
-      if (mode !== "library" || !hasFiles(e)) return;
-      depth++;
-      overlay.hidden = false;
-    });
-    document.addEventListener("dragleave", () => {
-      depth = Math.max(0, depth - 1);
-      if (!depth) overlay.hidden = true;
-    });
-    document.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
-    document.addEventListener("drop", async e => {
-      e.preventDefault();
-      depth = 0;
+    window.player.onDropHover(on => { overlay.hidden = !(on && mode === "library"); });
+    window.player.onDropFiles(async paths => {
       overlay.hidden = true;
       if (mode !== "library") return;
-      const files = Array.from(e.dataTransfer.files);
-      for (const file of files) await addLocal(() => window.player.addProjectFile(file));
+      for (const p of paths) await addLocal(() => window.player.addProjectFile(p));
     });
   }
 

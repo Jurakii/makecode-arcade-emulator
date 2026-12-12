@@ -13,7 +13,7 @@ Installed 1.2 copies move to 1.3 through the 1.2.6 bridge (see [desktop/UPDATING
 
 | Path | What it is |
 |---|---|
-| `core/` | `arcade-core`: everything that doesn't need a window. Data folder (`store.rs`), offline cache (`cache.rs`), share links and redownload rules (`games.rs`), the local proxy (`proxy.rs`) and the scripts it injects (`inject/`), themes (`themes.rs`), and taking over from 1.2 (`migrate.rs`) |
+| `core/` | `arcade-core`: everything that doesn't need a window. Data folder (`store.rs`), offline cache (`cache.rs`), share links and redownload rules (`games.rs`), reading project files (`project.rs`), the local proxy (`proxy.rs`) and the scripts it injects (`inject/`), themes (`themes.rs`), and taking over from 1.2 (`migrate.rs`) |
 | `app/` | The Tauri app: windows, commands for the shell page, and hidden "save for offline" loaders (`src/main.rs`) |
 | `ui/` | The shell page. `app.js` and `input.js` come from 1.2. `player-api.js` supplies 1.2's `window.player` API over Tauri, `theme.js` is the theme engine, and `style.css` is the pixel-art styling |
 | `themes/` | Built-in themes: Flat Blue, Flat Grey and Flat Orange (see [themes/README.md](themes/README.md)) |
@@ -75,8 +75,8 @@ cargo run -p arcade-player
 | 1.2's data folder and the 1.2.6 hand-over (removes 1.2) | Ported |
 | Pixel-art themes, theme picker, interface size | New |
 | Redownload games (keeps games MakeCode no longer has) | New |
-| Adding games from files (`.png`, `.uf2`, `.zip`, folders, drag and drop) | **Not yet.** Games added in 1.2 still play from their saved copies |
-| Thumbnails for local games | Not yet |
+| Adding games from files (`.png`, `.uf2`, `.hex`, `.zip`, `.mkcd`, `.ts`, folders, drag and drop) | Ported (`core/src/project.rs`, from 1.2's `local-project.js`) |
+| Thumbnails for local games | Ported: the game's opening screen, or the picture itself for a `.png` save |
 | Auto-update for 1.3+ | Not yet (planned: Tauri's updater) |
 | Release workflow and `arcade-player-bridge.json` for 1.2.6 | Not yet. The CI build makes the installer but doesn't publish it |
 
@@ -88,13 +88,15 @@ cargo run -p arcade-player
   - share-link parsing and the redownload rules (missing games are kept, offline changes nothing);
   - theme lookup with path checks;
   - the 1.2 uninstall plan;
-  - script injection and the host rules.
+  - script injection and the host rules;
+  - reading projects from a folder, a zip with a top folder, an editor `.png`, a `.uf2`, plain and LZMA `.mkcd`, and a lone `.ts`, and refusing a plain picture or a `pxt.json` that points outside its folder.
 - **Proxy with real Chromium, against a fake MakeCode server:**
   - the pinned key is accepted, the scripts are injected and CSP headers are dropped;
   - a button press reaches the simulator, and key presses come back to the app;
   - the hidden loader's "ready" report comes through;
-  - a deleted game keeps playing from the cache, and offline mode plays from the cache alone.
-- **The app on Linux (Xvfb):** the library, the Settings screen, switching between the three Flat themes and redownloading while offline (nothing removed).
+  - a deleted game keeps playing from the cache, and offline mode plays from the cache alone;
+  - a local game plays from its saved copy, and its opening screen is saved as its thumbnail before "ready" is reported.
+- **The app on Linux (Xvfb):** adding a `.ts` file through **Open file…**, the library, the Settings screen, switching between the three Flat themes and redownloading while offline (nothing removed).
 - **Chromium at a 1600×1000 viewport and scale 1** (what Windows at 125% becomes after the zoom): every themed edge and box falls on whole art pixels.
 
 **Not tested yet:** anything on Windows itself. That includes WebView2 accepting the proxy switches, the page zoom, a real game from MakeCode, the installer and the hand-over from 1.2.6.

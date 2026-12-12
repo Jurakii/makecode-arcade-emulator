@@ -45,8 +45,10 @@
   window.player = {
     listGames: () => invoke("library_list"),
     addGame: input => invoke("library_add", { input }).then(game => ({ ok: true, game }), e => ({ ok: false, error: String(e) })),
-    openProject: () => invoke("library_open_dialog"),
-    addProjectFile: () => invoke("library_open_dialog"),
+    openProject: kind => invoke("library_open_dialog", { kind: kind || "file" }),
+    addProjectFile: path => invoke("library_add_path", { path }),
+    onDropHover: fn => listen("drop:hover", e => fn(!!e.payload)),
+    onDropFiles: fn => listen("drop:files", e => fn(Array.isArray(e.payload) ? e.payload : [])),
     removeGame: id => invoke("library_remove", { id }),
     saveOffline: id => invoke("library_warm", { id }),
     getControls: () => invoke("controls_get"),

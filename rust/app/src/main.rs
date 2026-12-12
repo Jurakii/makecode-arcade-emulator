@@ -10,16 +10,18 @@ use arcade_core::cache::RequestCache;
 use arcade_core::games::{self, Lookup, RefreshResult};
 use arcade_core::proxy::{self, ProxyConfig, ProxyEvent, ProxyHandle};
 use arcade_core::store::{Game, Store};
+use arcade_core::project::{self, ProjectError};
 use arcade_core::{migrate, themes};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::http::{Response, StatusCode};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
 
 const WARM_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -60,6 +62,76 @@ impl App {
     fn offline_ready(&self, g: &Game) -> bool {
         // A local project's source is always on disk; it only needs the runner cached.
         g.cached_at.is_some() && (g.is_local() || self.cache.has(&games::text_url(&g.id)))
+    }
+
+    /// The id to load a game under. A shared game uses its own id. A local game re-reads its
+    /// file when it's still there, so edits show up, and otherwise plays the copy saved when
+    /// it was added (e.g. after the USB stick it came from is gone). Its run id carries a hash
+    /// of the contents, so the runner never reuses a build of an older version.
+    fn play_id(&self, id: &str) -> Result<String, String> {
+        let Some(game) = self.store.library().into_iter().find(|g| g.id == id) else { return Ok(id.to_string()) };
+        if !game.is_local() {
+            return Ok(id.to_string());
+        }
+        let fresh = game.path.as_deref().map(|p| project::read_project(Path::new(p)));
+        let text = match fresh {
+            Some(Ok(p)) => {
+                self.save_local_snapshot(id, &p).map_err(err)?;
+                p.files_json()
+            }
+            other => match std::fs::read_to_string(self.store.local_snapshot(id, ".json")) {
+                Ok(text) => text,
+                Err(_) => {
+                    return Err(match other {
+                        Some(Err(e)) => e.to_string(),
+                        _ => format!("Can't read {}", game.path.unwrap_or_default()),
+                    })
+                }
+            },
+        };
+        use sha1::Digest;
+        let hash = hex::encode(sha1::Sha1::digest(text.as_bytes()));
+        Ok(format!("{id}-{}", &hash[..10]))
+    }
+
+    fn save_local_snapshot(&self, id: &str, p: &project::Project) -> std::io::Result<()> {
+        let json = self.store.local_snapshot(id, ".json");
+        if let Some(dir) = json.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&json, p.files_json())?;
+        if let Some(png) = &p.thumbnail {
+            std::fs::write(self.store.local_snapshot(id, ".png"), png)?;
+        }
+        Ok(())
+    }
+
+    /// Adds a game from a project file or folder, or refreshes it if that path is already in
+    /// the library. Returns the game and whether it's new.
+    fn add_local(&self, path: &Path) -> Result<(Game, bool), ProjectError> {
+        let p = project::read_project(path)?;
+        let path_text = path.to_string_lossy().into_owned();
+        let _guard = self.library_lock.lock().unwrap();
+        let mut library = self.store.library();
+        let saved = |id: &str| self.save_local_snapshot(id, &p).map_err(|e| ProjectError(format!("Couldn't save a copy of the game: {e}")));
+        if let Some(existing) = library.iter().find(|g| g.is_local() && g.path.as_deref() == Some(&path_text)) {
+            saved(&existing.id)?;
+            return Ok((existing.clone(), false));
+        }
+        let mut bytes = [0u8; 5];
+        rand::fill(&mut bytes);
+        let game = Game {
+            id: format!("local-{}", hex::encode(bytes)),
+            kind: Some("local".into()),
+            path: Some(path_text),
+            title: p.title.clone(),
+            added_at: Some(now()),
+            ..Default::default()
+        };
+        saved(&game.id)?;
+        library.push(game.clone());
+        self.store.save_library(&library).map_err(|e| ProjectError(format!("Couldn't save the library: {e}")))?;
+        Ok((game, true))
     }
 
     fn library_view(&self) -> Vec<Value> {
@@ -122,7 +194,17 @@ async fn warm(app: AppHandle, id: String) -> bool {
     let mut events = state.proxy.events.subscribe();
     let label = format!("warm-{}", id.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
     let mut ok = false;
-    match url::Url::parse(&games::run_url(&id)) {
+    // A local game runs under an id that changes with its contents (see play_id).
+    let run_id = match state.play_id(&id) {
+        Ok(run_id) => run_id,
+        Err(e) => {
+            log::warn!("couldn't read {id}: {e}");
+            state.warming.lock().unwrap().remove(&id);
+            emit_library_changed(&app);
+            return false;
+        }
+    };
+    match url::Url::parse(&games::run_url(&run_id)) {
         Ok(url) => {
             let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url)).visible(false).title("Saving game");
             match through_proxy(builder, &state.proxy).build() {
@@ -130,7 +212,7 @@ async fn warm(app: AppHandle, id: String) -> bool {
                     ok = tokio::time::timeout(WARM_TIMEOUT, async {
                         loop {
                             match events.recv().await {
-                                Ok(ProxyEvent::SimReady { run_id }) if run_id == id => return true,
+                                Ok(ProxyEvent::SimReady { run_id: ready }) if ready == run_id => return true,
                                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                                 Err(_) => return false,
                             }
@@ -311,9 +393,54 @@ fn library_redownload_all(app: AppHandle, state: State) -> Value {
     json!({ "ok": true })
 }
 
+/// Adds a project file or folder, then compiles it once in a hidden loader: that checks the
+/// project, caches the runner for offline play and takes a thumbnail.
+async fn add_path(app: AppHandle, path: PathBuf) -> Value {
+    let state = app.state::<Arc<App>>().inner().clone();
+    let added = tauri::async_runtime::spawn_blocking(move || state.add_local(&path)).await;
+    match added {
+        Ok(Ok((game, _new))) => {
+            emit_library_changed(&app);
+            tauri::async_runtime::spawn(warm(app.clone(), game.id.clone()));
+            json!({ "ok": true, "game": game })
+        }
+        Ok(Err(e)) => json!({ "ok": false, "error": e.to_string() }),
+        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
 #[tauri::command]
-fn library_open_dialog() -> Value {
-    json!({ "ok": false, "error": "Adding games from files isn't in this build of 1.3 yet. Games added in 1.2 still play." })
+async fn library_open_dialog(app: AppHandle, kind: Option<String>) -> Value {
+    let dialog = app.dialog().file();
+    let dialog = match app.get_webview_window("main") {
+        Some(w) => dialog.set_parent(&w),
+        None => dialog,
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if kind.as_deref() == Some("folder") {
+        dialog.set_title("Open a MakeCode project folder").pick_folder(move |f| {
+            let _ = tx.send(f);
+        });
+    } else {
+        dialog
+            .set_title("Open a MakeCode Arcade project")
+            .add_filter("MakeCode projects", &["png", "uf2", "zip", "arcade", "mkcd", "ts", "elf", "hex", "json"])
+            .add_filter("All files", &["*"])
+            .pick_file(move |f| {
+                let _ = tx.send(f);
+            });
+    }
+    let picked = rx.await.ok().flatten().and_then(|f| f.into_path().ok());
+    match picked {
+        Some(path) => add_path(app, path).await,
+        None => json!({ "ok": false, "canceled": true }),
+    }
+}
+
+/// A file or folder dropped on the window (see the DragDrop handler in main).
+#[tauri::command]
+async fn library_add_path(app: AppHandle, path: String) -> Value {
+    add_path(app, PathBuf::from(path)).await
 }
 
 #[tauri::command]
@@ -352,13 +479,20 @@ fn app_info(app: AppHandle, state: State) -> Value {
 }
 
 #[tauri::command]
-fn game_start(state: State, id: String) -> Value {
+async fn game_start(state: State<'_>, id: String) -> Result<Value, ()> {
     if !state.store.library().iter().any(|g| g.id == id) {
-        return json!({ "ok": false, "error": "That game isn't in the library any more." });
+        return Ok(json!({ "ok": false, "error": "That game isn't in the library any more." }));
     }
+    let app = state.inner().clone();
+    let play = { let id = id.clone(); tauri::async_runtime::spawn_blocking(move || app.play_id(&id)).await };
+    let run_id = match play {
+        Ok(Ok(run_id)) => run_id,
+        Ok(Err(e)) => return Ok(json!({ "ok": false, "error": e })),
+        Err(e) => return Ok(json!({ "ok": false, "error": e.to_string() })),
+    };
     let t = now();
     state.update_game(&id, |g| g.last_played_at = Some(t));
-    json!({ "ok": true, "url": games::run_url(&id) })
+    Ok(json!({ "ok": true, "url": games::run_url(&run_id) }))
 }
 
 #[tauri::command]
@@ -548,10 +682,21 @@ fn main() {
             let main = through_proxy(builder, &state.proxy).build()?;
             match_display_scale(&main);
             let w = main.clone();
-            main.on_window_event(move |e| {
-                if let tauri::WindowEvent::ScaleFactorChanged { .. } = e {
-                    match_display_scale(&w);
+            let handle = app.handle().clone();
+            main.on_window_event(move |e| match e {
+                tauri::WindowEvent::ScaleFactorChanged { .. } => match_display_scale(&w),
+                // The web view hands dropped files to the app (with their paths), not to the page.
+                tauri::WindowEvent::DragDrop(DragDropEvent::Enter { .. }) => {
+                    let _ = handle.emit("drop:hover", true);
                 }
+                tauri::WindowEvent::DragDrop(DragDropEvent::Leave) => {
+                    let _ = handle.emit("drop:hover", false);
+                }
+                tauri::WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                    let _ = handle.emit("drop:hover", false);
+                    let _ = handle.emit("drop:files", paths.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>());
+                }
+                _ => {}
             });
 
             apply_login_item(app.handle(), settings.start_with_windows);
@@ -579,6 +724,7 @@ fn main() {
             library_save_all,
             library_redownload_all,
             library_open_dialog,
+            library_add_path,
             controls_get,
             controls_set,
             settings_get,

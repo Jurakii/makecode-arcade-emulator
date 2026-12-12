@@ -3,7 +3,8 @@
 // - keeps keys away from the simulator's own keymap and sends them to the app instead,
 //   so every binding comes from the app's controls settings;
 // - takes button presses from the app: postMessage({ arcadePlayer: "button", key, pressed });
-// - tells the app when the game is running: postMessage({ arcadePlayer: "ready" }).
+// - tells the app when the game is running: postMessage({ arcadePlayer: "ready" });
+// - on request ("snap"), replies with a PNG of the game screen.
 (function () {
   if (window.__arcadePlayer) return;
   window.__arcadePlayer = true;
@@ -62,8 +63,21 @@
       if (b) try { b.setButton(d.key | 0, !!d.pressed); } catch (err) {}
     } else if (d.arcadePlayer === "ping") {
       if (board()) tell({ type: "ready" });
+    } else if (d.arcadePlayer === "snap") {
+      // A picture of the game's opening screen, for the library card of a local game.
+      setTimeout(function () { tell({ type: "snap", data: snapshot() }); }, 1500);
     }
   });
+
+  function snapshot() {
+    try {
+      var c = document.getElementById("game-screen");
+      if (!c || !c.width) return null;
+      var d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      for (var i = 3; i < d.length; i += 4) if (d[i]) return c.toDataURL("image/png");
+    } catch (e) { /* a blank card is fine */ }
+    return null;
+  }
 
   var wasReady = false;
   setInterval(function () {

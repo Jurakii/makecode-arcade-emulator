@@ -205,6 +205,10 @@ impl Inner {
     async fn serve(&self, req: Request<Body>, url: String) -> Response<Body> {
         let path = url::Url::parse(&url).map(|u| u.path().to_string()).unwrap_or_default();
         if let Some(rest) = path.strip_prefix(INJECT_PREFIX) {
+            if rest == "thumb" && req.method() == Method::POST {
+                let body = req.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+                return self.save_thumbnail(&url, &body);
+            }
             return self.serve_own(rest, &url);
         }
         if let Some(res) = self.local_api(&url) {
@@ -329,6 +333,31 @@ impl Inner {
             }
             _ => text(StatusCode::NOT_FOUND, "Not found"),
         }
+    }
+
+    /// The injected run script's picture of a local game's opening screen. Kept only when the
+    /// game has no picture yet (a `.png` save brings its own).
+    fn save_thumbnail(&self, url: &str, body: &[u8]) -> Response<Body> {
+        static RUN_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(local-[0-9a-f]{10})(-[0-9a-f]{10})?$").unwrap());
+        let id = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.query_pairs().find(|(k, _)| k == "id").map(|(_, v)| v.into_owned()))
+            .unwrap_or_default();
+        let Some(m) = RUN_ID.captures(&id) else { return text(StatusCode::BAD_REQUEST, "Not a local game") };
+        if !body.starts_with(b"\x89PNG") || body.len() > 2 * 1024 * 1024 {
+            return text(StatusCode::BAD_REQUEST, "Not a PNG");
+        }
+        let file = self.cfg.store.local_snapshot(&m[1], ".png");
+        // Only for games in the library, whose folder exists.
+        if !self.cfg.store.local_snapshot(&m[1], ".json").exists() {
+            return text(StatusCode::NOT_FOUND, "No such game");
+        }
+        if !file.exists() {
+            if let Err(e) = std::fs::write(&file, body) {
+                log::warn!("couldn't save the thumbnail for {id}: {e}");
+            }
+        }
+        text(StatusCode::NO_CONTENT, "")
     }
 
     /// Games added from files have made-up ids ("local-…"); the runner asks MakeCode's API for
