@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Arcade Player",
+  "mainBinaryName": "arcade-player",
+  "identifier": "io.github.jurakii.arcadeplayer.rs",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https://arcade.makecode.com theme: http://theme.localhost",
+        "font-src": "'self' data: theme: http://theme.localhost",
+        "connect-src": "'self' ipc: http://ipc.localhost theme: http://theme.localhost",
+        "frame-src": "https://arcade.makecode.com"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
+    "resources": { "../themes/": "themes/" },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

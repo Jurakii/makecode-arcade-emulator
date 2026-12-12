@@ -1,0 +1,598 @@
+// Arcade Player 1.3: the Rust port of the Electron app in desktop/.
+//
+// Runs MakeCode Arcade games in MakeCode's own simulator inside the system web view, keeps
+// them playable offline, and drives them from USB arcade controls. The web view reaches
+// MakeCode through a local proxy (arcade-core's proxy module), which caches everything and
+// adds the scripts that take input from this app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use arcade_core::cache::RequestCache;
+use arcade_core::games::{self, Lookup, RefreshResult};
+use arcade_core::proxy::{self, ProxyConfig, ProxyEvent, ProxyHandle};
+use arcade_core::store::{Game, Store};
+use arcade_core::{migrate, themes};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::http::{Response, StatusCode};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+const WARM_TIMEOUT: Duration = Duration::from_secs(90);
+
+struct App {
+    store: Store,
+    cache: RequestCache,
+    proxy: ProxyHandle,
+    http: arcade_core::reqwest::Client,
+    offline: bool,
+    kiosk: bool,
+    theme_roots: Vec<(PathBuf, bool)>,
+    /// Serializes read-modify-write of library.json.
+    library_lock: Mutex<()>,
+    warming: Mutex<HashSet<String>>,
+    queued: Mutex<HashSet<String>>,
+    saving_all: AtomicBool,
+    redownloading: AtomicBool,
+}
+
+type State<'a> = tauri::State<'a, Arc<App>>;
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+impl App {
+    fn update_game(&self, id: &str, f: impl FnOnce(&mut Game)) {
+        let _guard = self.library_lock.lock().unwrap();
+        if let Err(e) = self.store.update_game(id, f) {
+            log::warn!("couldn't save the library: {e}");
+        }
+    }
+
+    fn offline_ready(&self, g: &Game) -> bool {
+        // A local project's source is always on disk; it only needs the runner cached.
+        g.cached_at.is_some() && (g.is_local() || self.cache.has(&games::text_url(&g.id)))
+    }
+
+    fn library_view(&self) -> Vec<Value> {
+        let warming = self.warming.lock().unwrap().clone();
+        let queued = self.queued.lock().unwrap().clone();
+        self.store
+            .library()
+            .into_iter()
+            .map(|g| {
+                let mut v = serde_json::to_value(&g).unwrap_or_default();
+                if let Value::Object(m) = &mut v {
+                    m.insert("offlineReady".into(), self.offline_ready(&g).into());
+                    m.insert("saving".into(), (warming.contains(&g.id) || queued.contains(&g.id)).into());
+                }
+                v
+            })
+            .collect()
+    }
+}
+
+fn emit_library_changed(app: &AppHandle) {
+    let _ = app.emit("library:changed", ());
+}
+
+// ---------- web views that load MakeCode ----------
+
+/// Every web view that shows MakeCode goes through the proxy. On Windows (WebView2) all of
+/// them share one browser process, so they must all get the same switches.
+fn through_proxy<'a, R: tauri::Runtime, M: Manager<R>>(
+    b: WebviewWindowBuilder<'a, R, M>,
+    proxy: &ProxyHandle,
+) -> WebviewWindowBuilder<'a, R, M> {
+    let b = b.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    if cfg!(windows) {
+        // Replaces wry's defaults, so they're repeated first.
+        let args = format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required \
+             --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows {}",
+            proxy.browser_args()
+        );
+        b.additional_browser_args(&args)
+    } else {
+        // Elsewhere the proxy is used, but nothing tells the web view to trust its key, so
+        // games only load on Windows for now. The rest of the app works.
+        match url::Url::parse(&proxy.url()) {
+            Ok(u) => b.proxy_url(u),
+            Err(_) => b,
+        }
+    }
+}
+
+/// Loads a game in a hidden window so the runner, compiler, simulator and the game's source
+/// all land in the offline cache. Resolves once the simulator is running.
+async fn warm(app: AppHandle, id: String) -> bool {
+    let state = app.state::<Arc<App>>().inner().clone();
+    if state.offline || !state.warming.lock().unwrap().insert(id.clone()) {
+        return false;
+    }
+    emit_library_changed(&app);
+    let mut events = state.proxy.events.subscribe();
+    let label = format!("warm-{}", id.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+    let mut ok = false;
+    match url::Url::parse(&games::run_url(&id)) {
+        Ok(url) => {
+            let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url)).visible(false).title("Saving game");
+            match through_proxy(builder, &state.proxy).build() {
+                Ok(win) => {
+                    ok = tokio::time::timeout(WARM_TIMEOUT, async {
+                        loop {
+                            match events.recv().await {
+                                Ok(ProxyEvent::SimReady { run_id }) if run_id == id => return true,
+                                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                                Err(_) => return false,
+                            }
+                        }
+                    })
+                    .await
+                    .unwrap_or(false);
+                    let _ = win.destroy();
+                }
+                Err(e) => log::warn!("couldn't open the loader for {id}: {e}"),
+            }
+        }
+        Err(e) => log::warn!("bad run url for {id}: {e}"),
+    }
+    state.warming.lock().unwrap().remove(&id);
+    if ok {
+        let t = now();
+        state.update_game(&id, |g| g.cached_at = Some(t));
+    }
+    emit_library_changed(&app);
+    ok
+}
+
+// ---------- commands (the shell page's API; see ui/player-api.js) ----------
+
+#[tauri::command]
+fn library_list(state: State) -> Vec<Value> {
+    state.library_view()
+}
+
+#[tauri::command]
+async fn library_add(app: AppHandle, state: State<'_>, input: String) -> Result<Value, String> {
+    let id = games::parse_game_id(&input).ok_or("That doesn't look like a MakeCode Arcade share link or game id.")?;
+    let meta = match games::lookup(&state.http, &id).await {
+        Lookup::Found(meta) => meta,
+        Lookup::Missing => return Err("Game not found (is it shared publicly?)".into()),
+        Lookup::Unreachable(e) => return Err(format!("Couldn't reach MakeCode: {e}")),
+    };
+    if !meta.target.is_empty() && meta.target != "arcade" {
+        return Err(format!("That project is for {}, not Arcade.", meta.target));
+    }
+    let game = {
+        let _guard = state.library_lock.lock().unwrap();
+        let mut library = state.store.library();
+        if let Some(existing) = library.iter().find(|g| g.id == id || (!meta.id.is_empty() && g.long_id.as_deref() == Some(&meta.id))) {
+            return serde_json::to_value(existing).map_err(err);
+        }
+        let game = Game {
+            id: id.clone(),
+            long_id: (!meta.id.is_empty()).then(|| meta.id.clone()),
+            title: if meta.name.is_empty() { id.clone() } else { meta.name.clone() },
+            description: meta.description.clone(),
+            added_at: Some(now()),
+            ..Default::default()
+        };
+        library.push(game.clone());
+        state.store.save_library(&library).map_err(err)?;
+        game
+    };
+    tauri::async_runtime::spawn(warm(app, id));
+    serde_json::to_value(game).map_err(err)
+}
+
+#[tauri::command]
+fn library_remove(app: AppHandle, state: State, id: String) -> Result<(), String> {
+    {
+        let _guard = state.library_lock.lock().unwrap();
+        let library: Vec<Game> = state.store.library().into_iter().filter(|g| g.id != id).collect();
+        state.store.save_library(&library).map_err(err)?;
+    }
+    if id.starts_with("local-") && id.len() == 16 && id[6..].chars().all(|c| c.is_ascii_hexdigit()) {
+        for ext in [".json", ".png"] {
+            let _ = std::fs::remove_file(state.store.local_snapshot(&id, ext));
+        }
+    }
+    emit_library_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn library_warm(app: AppHandle, id: String) {
+    tauri::async_runtime::spawn(warm(app, id));
+}
+
+/// "Run Save For Offline": saves every game that isn't ready yet, one at a time.
+#[tauri::command]
+fn library_save_all(app: AppHandle, state: State) -> Value {
+    if state.offline {
+        return json!({ "ok": false, "error": "Offline mode only plays saved games." });
+    }
+    if state.saving_all.load(Ordering::SeqCst) {
+        return json!({ "ok": true, "queued": state.queued.lock().unwrap().len(), "alreadyRunning": true });
+    }
+    let todo: Vec<String> = {
+        let warming = state.warming.lock().unwrap();
+        state.store.library().into_iter().filter(|g| !state.offline_ready(g) && !warming.contains(&g.id)).map(|g| g.id).collect()
+    };
+    if todo.is_empty() {
+        return json!({ "ok": true, "queued": 0 });
+    }
+    state.saving_all.store(true, Ordering::SeqCst);
+    state.queued.lock().unwrap().extend(todo.iter().cloned());
+    emit_library_changed(&app);
+    let count = todo.len();
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        for id in todo {
+            state.queued.lock().unwrap().remove(&id);
+            warm(app.clone(), id).await;
+        }
+        state.saving_all.store(false, Ordering::SeqCst);
+    });
+    json!({ "ok": true, "queued": count })
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+struct RedownloadReport {
+    running: bool,
+    done: usize,
+    total: usize,
+    updated: usize,
+    missing: Vec<String>,
+    skipped: usize,
+    failed: usize,
+}
+
+/// Redownloads every shared game, to pick up changes made since it was saved. A game MakeCode
+/// no longer has is kept, with its saved files, and marked as missing; it still plays offline.
+async fn redownload_all(app: AppHandle) -> RedownloadReport {
+    let state = app.state::<Arc<App>>().inner().clone();
+    let mut report = RedownloadReport::default();
+    if state.offline || state.redownloading.swap(true, Ordering::SeqCst) {
+        return report;
+    }
+    let list: Vec<Game> = state.store.library().into_iter().filter(|g| !g.is_local()).collect();
+    report.total = list.len();
+    report.running = true;
+    let _ = app.emit("library:redownload", &report);
+    for game in list {
+        let lookup = games::lookup(&state.http, &game.id).await;
+        let t = now();
+        let mut result = RefreshResult::Skipped;
+        state.update_game(&game.id, |g| result = games::apply_lookup(g, &lookup, &t));
+        match result {
+            RefreshResult::Updated => {
+                // Loading the game again fetches its source, the runner and the simulator
+                // fresh (they are network-first), replacing the saved copies.
+                if warm(app.clone(), game.id.clone()).await {
+                    report.updated += 1;
+                } else {
+                    report.failed += 1;
+                }
+            }
+            RefreshResult::KeptMissing => report.missing.push(game.title.clone()),
+            RefreshResult::Skipped => report.skipped += 1,
+            RefreshResult::Local => {}
+        }
+        report.done += 1;
+        let _ = app.emit("library:redownload", &report);
+        emit_library_changed(&app);
+    }
+    report.running = false;
+    state.redownloading.store(false, Ordering::SeqCst);
+    let _ = app.emit("library:redownload", &report);
+    report
+}
+
+#[tauri::command]
+fn library_redownload_all(app: AppHandle, state: State) -> Value {
+    if state.offline {
+        return json!({ "ok": false, "error": "Offline mode can't download games." });
+    }
+    if state.redownloading.load(Ordering::SeqCst) {
+        return json!({ "ok": true, "alreadyRunning": true });
+    }
+    tauri::async_runtime::spawn(redownload_all(app));
+    json!({ "ok": true })
+}
+
+#[tauri::command]
+fn library_open_dialog() -> Value {
+    json!({ "ok": false, "error": "Adding games from files isn't in this build of 1.3 yet. Games added in 1.2 still play." })
+}
+
+#[tauri::command]
+fn controls_get(state: State) -> Value {
+    state.store.controls()
+}
+
+#[tauri::command]
+fn controls_set(state: State, value: Value) -> Result<(), String> {
+    state.store.save_controls(&value).map_err(err)
+}
+
+#[tauri::command]
+fn settings_get(state: State) -> Value {
+    serde_json::to_value(state.store.settings()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn settings_set(app: AppHandle, state: State, patch: Map<String, Value>) -> Result<Value, String> {
+    let next = state.store.update_settings(&patch).map_err(err)?;
+    if patch.contains_key("startWithWindows") {
+        apply_login_item(&app, next.start_with_windows);
+    }
+    serde_json::to_value(next).map_err(err)
+}
+
+#[tauri::command]
+fn app_info(app: AppHandle, state: State) -> Value {
+    json!({
+        "offline": state.offline,
+        "kiosk": state.kiosk,
+        "dataDir": state.store.dir(),
+        "version": app.package_info().version.to_string(),
+        "platform": std::env::consts::OS,
+    })
+}
+
+#[tauri::command]
+fn game_start(state: State, id: String) -> Value {
+    if !state.store.library().iter().any(|g| g.id == id) {
+        return json!({ "ok": false, "error": "That game isn't in the library any more." });
+    }
+    let t = now();
+    state.update_game(&id, |g| g.last_played_at = Some(t));
+    json!({ "ok": true, "url": games::run_url(&id) })
+}
+
+#[tauri::command]
+fn game_mark_cached(state: State, id: String) {
+    let t = now();
+    state.update_game(&id, |g| g.cached_at = Some(t));
+}
+
+#[tauri::command]
+fn themes_list(state: State) -> Vec<themes::ThemeInfo> {
+    themes::list(&state.theme_roots)
+}
+
+#[tauri::command]
+fn window_toggle_fullscreen(window: WebviewWindow, state: State) {
+    if state.kiosk {
+        return;
+    }
+    let full = window.is_fullscreen().unwrap_or(false);
+    let _ = window.set_fullscreen(!full);
+}
+
+#[tauri::command]
+fn app_quit(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn update_get(app: AppHandle) -> Value {
+    json!({ "status": "disabled", "version": app.package_info().version.to_string() })
+}
+
+#[tauri::command]
+fn update_check() -> bool {
+    false
+}
+
+/// Settings -> Shut down / Restart this PC (the page asks for a second press first).
+#[tauri::command]
+fn system_power(app: AppHandle, action: String) -> Value {
+    let flag = match action.as_str() {
+        "shutdown" => "/s",
+        "restart" => "/r",
+        _ => return json!({ "ok": false, "error": "Unknown power action." }),
+    };
+    if !cfg!(windows) {
+        return json!({ "ok": false, "error": "This is only supported on Windows." });
+    }
+    match std::process::Command::new("shutdown").args([flag, "/t", "0"]).status() {
+        Ok(s) if s.success() => {
+            app.exit(0);
+            json!({ "ok": true })
+        }
+        Ok(s) => json!({ "ok": false, "error": format!("shutdown exited with {s}") }),
+        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
+/// Pixel art needs whole device pixels. With Windows display scaling at 125%, one CSS pixel is
+/// 1.25 device pixels, and Chromium can't lay out 3 device pixels (2.4 CSS px) exactly, so
+/// edges smear. Zooming the page by 1 / scale makes one CSS pixel one device pixel; ui/theme.js
+/// then picks a whole-number scale. Other platforms use whole-number scales already.
+fn match_display_scale(window: &WebviewWindow) {
+    if cfg!(windows) {
+        if let Ok(scale) = window.scale_factor() {
+            let _ = window.set_zoom(1.0 / scale);
+        }
+    }
+}
+
+fn apply_login_item(app: &AppHandle, on: bool) {
+    // A dev build would register target/debug, so only installed builds do this.
+    if cfg!(debug_assertions) {
+        return;
+    }
+    use tauri_plugin_autostart::ManagerExt;
+    let auto = app.autolaunch();
+    let _ = if on { auto.enable() } else { auto.disable() };
+}
+
+// ---------- theme files ----------
+
+/// `theme://localhost/<id>/<file>` (`http://theme.localhost/...` on Windows): files of the
+/// built-in and user themes, for the shell page.
+fn theme_file(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let state = app.state::<Arc<App>>();
+    let path = url_decode(path.trim_start_matches('/'));
+    let (id, rel) = path.split_once('/').unwrap_or((path.as_str(), ""));
+    let found = themes::resolve(&state.theme_roots, id, rel).and_then(|p| std::fs::read(&p).ok().map(|b| (p, b)));
+    match found {
+        Some((p, body)) => {
+            let ctype = match p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+                Some("png") => "image/png",
+                Some("json") => "application/json",
+                Some("ttf") => "font/ttf",
+                Some("otf") => "font/otf",
+                Some("woff2") => "font/woff2",
+                Some("woff") => "font/woff",
+                Some("gif") => "image/gif",
+                _ => "application/octet-stream",
+            };
+            Response::builder()
+                .header("content-type", ctype)
+                .header("access-control-allow-origin", "*")
+                .header("cache-control", "no-cache")
+                .body(body)
+                .unwrap()
+        }
+        None => Response::builder().status(StatusCode::NOT_FOUND).body(b"Not found".to_vec()).unwrap(),
+    }
+}
+
+fn url_decode(s: &str) -> String {
+    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default()
+}
+
+// ---------- start ----------
+
+/// 1.2.6 installed this copy: remove 1.2 (its data stays and is used as-is).
+fn take_over_from_12(data_dir: &std::path::Path) {
+    let Some(handoff) = migrate::read_handoff(data_dir) else { return };
+    let exe = std::env::current_exe().unwrap_or_default();
+    if let migrate::Plan::Uninstall { exe, args } = migrate::plan(&handoff, &exe) {
+        log::info!("removing 1.2: {}", exe.display());
+        if let Err(e) = std::process::Command::new(&exe).args(&args).spawn() {
+            log::warn!("couldn't run 1.2's uninstaller: {e}");
+            return; // try again next start
+        }
+    }
+    migrate::finish(data_dir);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let offline = args.iter().any(|a| a == "--offline");
+    let kiosk = args.iter().any(|a| a == "--kiosk");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .register_uri_scheme_protocol("theme", |ctx, req| theme_file(ctx.app_handle(), req.uri().path()))
+        .setup(move |app| {
+            let store = Store::open(arcade_core::store::default_data_dir())?;
+            take_over_from_12(store.dir());
+            let cache = RequestCache::new(store.dir().join("offline-cache"))?;
+            let upstream = std::env::var("ARCADE_PROXY_UPSTREAM").ok().filter(|_| cfg!(debug_assertions));
+            let proxy = tauri::async_runtime::block_on(proxy::start(ProxyConfig { store: store.clone(), cache: cache.clone(), offline, upstream }))
+                .map_err(|e| format!("couldn't start the proxy: {e}"))?;
+
+            let builtin_themes = app
+                .path()
+                .resource_dir()
+                .map(|d| d.join("themes"))
+                .ok()
+                .filter(|d| d.is_dir())
+                .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../themes"));
+            let theme_roots = vec![(builtin_themes, true), (store.dir().join("themes"), false)];
+            let settings = store.settings();
+
+            let state = Arc::new(App {
+                store,
+                cache,
+                proxy,
+                http: games::http_client(),
+                offline,
+                kiosk,
+                theme_roots,
+                library_lock: Mutex::new(()),
+                warming: Mutex::new(HashSet::new()),
+                queued: Mutex::new(HashSet::new()),
+                saving_all: AtomicBool::new(false),
+                redownloading: AtomicBool::new(false),
+            });
+            app.manage(state.clone());
+
+            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Arcade Player")
+                .inner_size(1024.0, 800.0)
+                .min_inner_size(480.0, 360.0)
+                .fullscreen(kiosk || settings.start_fullscreen)
+                .decorations(!kiosk);
+            let main = through_proxy(builder, &state.proxy).build()?;
+            match_display_scale(&main);
+            let w = main.clone();
+            main.on_window_event(move |e| {
+                if let tauri::WindowEvent::ScaleFactorChanged { .. } = e {
+                    match_display_scale(&w);
+                }
+            });
+
+            apply_login_item(app.handle(), settings.start_with_windows);
+            if !offline {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    let s = handle.state::<Arc<App>>().store.settings();
+                    if s.redownload_on_start {
+                        redownload_all(handle.clone()).await;
+                    }
+                    if s.save_missing_on_start {
+                        let state = handle.state::<Arc<App>>();
+                        library_save_all(handle.clone(), state);
+                    }
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            library_list,
+            library_add,
+            library_remove,
+            library_warm,
+            library_save_all,
+            library_redownload_all,
+            library_open_dialog,
+            controls_get,
+            controls_set,
+            settings_get,
+            settings_set,
+            app_info,
+            game_start,
+            game_mark_cached,
+            themes_list,
+            window_toggle_fullscreen,
+            app_quit,
+            update_get,
+            update_check,
+            system_power
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Arcade Player");
+}

@@ -52,6 +52,8 @@ Local games compile in MakeCode's runner like any other game. The runner itself 
 
 **Updates.** The installed app checks GitHub Releases 5 seconds after it starts, then every 6 hours. A new version downloads in the background; only the changed parts are fetched. The library header shows the version, the download progress, and then a **Restart to update** button. If you don't press it, the update installs the next time the app closes, so a cabinet updates on its next restart. Offline, the check fails quietly and is tried again later. Copies run from source (`npm start`) don't update themselves.
 
+**Moving to 1.3.** Version 1.3 is a Rust port. Version 1.2.6 finds it on GitHub Releases, downloads the installer and checks its SHA-256. The header then shows **Restart to install v1.3.0**; if you don't press it, the install runs the next time the app closes. Your games, controls and settings carry over. [UPDATING-TO-1.3.md](UPDATING-TO-1.3.md) describes what a 1.3 release must contain and what 1.3 must do when it first starts.
+
 **Making a release.** Use the **Release** workflow (`.github/workflows/release.yml`):
 
 - **GitHub:** Actions → **Release** → **Run workflow**, then enter a version such as `0.2.0`. It must be higher than the last release.
@@ -86,6 +88,7 @@ Then run the app with `ARCADE_UPDATE_URL=http://127.0.0.1:8765/` set.
 | `cache.js` | Disk cache for MakeCode requests |
 | `local-project.js` | Reads local projects: folder, zip, png, uf2/elf/hex, mkcd, ts |
 | `updater.js` | Auto-update from GitHub Releases (electron-updater) |
+| `bridge.js` | Update to the 1.3 Rust port: finds the release, downloads and verifies the installer, hands over the data folder |
 | `package.json` → `build` | Installer and publish settings (electron-builder) |
 | `preload.js` | API the shell page can call |
 | `shell/input.js` | Keyboard and controller mapping, hat decoding, Learn detection |

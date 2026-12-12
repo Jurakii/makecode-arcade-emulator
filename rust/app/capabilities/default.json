@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The shell page (ui/) may call the app's own commands. Game pages from MakeCode get nothing.",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:event:default"]
+}

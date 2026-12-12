@@ -1,0 +1,22 @@
+[package]
+name = "arcade-player"
+version.workspace = true
+edition.workspace = true
+description = "Arcade Player: offline MakeCode Arcade player for arcade cabinets"
+default-run = "arcade-player"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+arcade-core = { path = "../core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["time", "sync"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+log = "0.4"
+url = "2"

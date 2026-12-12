@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcade Player</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="ui">
+<main id="library-view" class="view">
+  <header class="bar">
+    <h1>Arcade Player</h1>
+    <span id="net-status" class="pill"></span>
+    <span id="update-status" class="pill" role="status"></span>
+    <div class="bar-actions">
+      <button id="update-button" type="button" class="primary" hidden>Restart to update</button>
+      <button id="open-settings" type="button">Settings</button>
+      <button id="open-controls" type="button">Controls</button>
+      <button id="quit" type="button">Quit</button>
+    </div>
+  </header>
+
+  <div class="local-row">
+    <button id="show-add" type="button" class="primary" aria-expanded="false" aria-controls="add-form">Add game</button>
+    <button id="open-file" type="button" hidden>Open file…</button>
+    <button id="open-folder" type="button" hidden>Open folder…</button>
+  </div>
+  <form id="add-form" class="add" hidden>
+    <label class="sr-only" for="add-input">Share link or game id</label>
+    <input id="add-input" placeholder="Paste a MakeCode Arcade share link, e.g. https://makecode.com/_DLxgpzWtWgkc"
+      autocomplete="off" spellcheck="false">
+    <button id="add-button" type="submit">Add</button>
+    <button id="cancel-add" type="button">Cancel</button>
+  </form>
+  <p id="add-msg" class="msg" role="status"></p>
+
+  <ul id="games" class="games"></ul>
+  <p id="empty" class="empty" hidden>No games yet. Choose <b>Add game</b> above to add one.</p>
+
+  <footer class="hint tip">
+    Move with the stick or arrow keys, press <b>A</b> or <kbd>Enter</kbd> to choose, and <b>B</b> or <kbd>Esc</kbd> to go back.
+    In a game, hold <b>Menu + B</b> or press <kbd>Esc</kbd> to come back here. <kbd>F11</kbd> toggles full screen.
+  </footer>
+</main>
+
+<div id="drop-overlay" class="drop-overlay" hidden><p>Drop to add this project</p></div>
+
+
+
+<section id="settings-view" class="view" hidden>
+  <header class="bar">
+    <h1>Settings</h1>
+    <div class="bar-actions">
+      <button id="close-settings" type="button" class="primary setting">Done</button>
+    </div>
+  </header>
+
+  <h2>General</h2>
+  <div id="settings-general" class="settings-list"></div>
+
+  <h2>Appearance</h2>
+  <div id="settings-appearance" class="settings-list"></div>
+
+  <h2>Offline</h2>
+  <div id="settings-offline" class="settings-list"></div>
+  <p id="settings-msg" class="msg" role="status"></p>
+
+  <h2>Games</h2>
+  <div id="settings-games" class="settings-list"></div>
+  <p id="settings-games-empty" class="note" hidden>No games in the library.</p>
+
+  <h2>System</h2>
+  <div id="settings-system" class="settings-list"></div>
+
+  <h2>Advanced</h2>
+  <div id="settings-advanced" class="settings-list"></div>
+
+  <h2>About</h2>
+  <p id="about" class="note"></p>
+</section>
+
+<section id="controls-view" class="view" hidden>
+  <header class="bar">
+    <h1>Controls</h1>
+    <div class="bar-actions">
+      <button id="reset-controls" type="button">Reset to defaults</button>
+      <button id="close-controls" type="button" class="primary">Done</button>
+    </div>
+  </header>
+
+  <div class="tabs" role="tablist" id="player-tabs"></div>
+
+  <div class="player-head">
+    <label for="pad-select">Controller</label>
+    <select id="pad-select"></select>
+    <button id="learn-all" type="button" class="primary">Learn all buttons</button>
+  </div>
+
+  <table class="bindings">
+    <thead><tr><th>Button</th><th>Keyboard</th><th>Controller</th><th class="live-col">Live</th><th></th></tr></thead>
+    <tbody id="player-rows"></tbody>
+  </table>
+
+  <h2>System</h2>
+  <table class="bindings">
+    <thead><tr><th>Action</th><th>Keyboard</th><th>Controller (player 1's)</th><th class="live-col">Live</th><th></th></tr></thead>
+    <tbody id="system-rows"></tbody>
+  </table>
+  <p class="note tip">Holding <b>Menu + B</b> on player 1 for 1.5 seconds also quits a game, so a cabinet doesn't need a keyboard.</p>
+
+  <h2>Connected controllers</h2>
+  <p class="note tip">Press anything on a controller to wake it up. Lit numbers are buttons being pressed right now.</p>
+  <div id="pad-monitor" class="pad-monitor"></div>
+</section>
+
+<div id="learn" class="learn" hidden role="dialog" aria-modal="true" aria-labelledby="learn-prompt">
+  <div class="learn-box">
+    <p id="learn-player" class="learn-player"></p>
+    <p id="learn-prompt" class="learn-prompt"></p>
+    <p id="learn-detail" class="learn-detail"></p>
+    <div class="learn-actions">
+      <button id="learn-skip" type="button">Skip</button>
+      <button id="learn-clear" type="button">Clear this button</button>
+      <button id="learn-cancel" type="button">Stop</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<section id="game-view" class="game-view" hidden>
+  <iframe id="game-frame" title="Game" allow="autoplay; gamepad" tabindex="-1"></iframe>
+  <div id="game-overlay" class="overlay">
+    <p id="overlay-title" class="overlay-title">Loading…</p>
+    <p id="overlay-sub" class="overlay-sub"></p>
+  </div>
+  <div id="exit-meter" class="exit-meter" hidden><span></span></div>
+</section>
+
+<script src="theme.js"></script>
+<script src="player-api.js"></script>
+<script src="input.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

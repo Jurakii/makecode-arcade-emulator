@@ -1,0 +1,158 @@
+{
+  "name": "Flat Blue",
+  "author": "01 Flat Theme UI pack",
+  "dark": true,
+  "font": {
+    "family": "Press Start 2P",
+    "size": 8,
+    "lineHeight": 12
+  },
+  "colors": {
+    "background": "#0f1d38",
+    "text": "#f5f3ea",
+    "muted": "#9fb4d8",
+    "accent": "#4fb8ff",
+    "accentText": "#ffffff",
+    "line": "#2a3f66",
+    "labelOk": "#2a8a1a",
+    "labelWarn": "#a85a00",
+    "cardDanger": "#ffd6d6"
+  },
+  "parts": {
+    "panel": {
+      "image": "frame.png",
+      "slice": 4,
+      "padding": [
+        3,
+        6,
+        3,
+        6
+      ],
+      "text": "#ffffff",
+      "muted": "#cfe6ff"
+    },
+    "card": {
+      "image": "slot.png",
+      "slice": 4,
+      "text": "#ffffff",
+      "muted": "#cfe6ff"
+    },
+    "button": {
+      "image": "button.png",
+      "slice": [
+        4,
+        4,
+        8,
+        4
+      ],
+      "padding": [
+        0,
+        4,
+        0,
+        4
+      ],
+      "text": "#2b2118"
+    },
+    "buttonActive": {
+      "image": "button-pressed.png",
+      "slice": [
+        8,
+        4,
+        4,
+        4
+      ],
+      "padding": [
+        0,
+        4,
+        0,
+        4
+      ],
+      "text": "#2b2118"
+    },
+    "buttonPrimary": {
+      "image": "button-primary.png",
+      "slice": [
+        4,
+        4,
+        8,
+        4
+      ],
+      "padding": [
+        0,
+        4,
+        0,
+        4
+      ],
+      "text": "#ffffff"
+    },
+    "buttonPrimaryActive": {
+      "image": "button-primary-pressed.png",
+      "slice": [
+        8,
+        4,
+        4,
+        4
+      ],
+      "padding": [
+        0,
+        4,
+        0,
+        4
+      ],
+      "text": "#ffffff"
+    },
+    "input": {
+      "image": "input.png",
+      "slice": [
+        3,
+        3,
+        5,
+        3
+      ],
+      "padding": [
+        1,
+        3,
+        0,
+        3
+      ],
+      "text": "#2b2118"
+    },
+    "pill": {
+      "image": "label.png",
+      "slice": [
+        1,
+        1,
+        2,
+        1
+      ],
+      "padding": [
+        1,
+        3,
+        0,
+        3
+      ],
+      "text": "#2b2118"
+    },
+    "meter": {
+      "image": "meter.png",
+      "slice": 1
+    }
+  },
+  "focus": {
+    "frames": [
+      "select-1.png",
+      "select-2.png",
+      "select-3.png",
+      "select-4.png",
+      "select-3.png",
+      "select-2.png"
+    ],
+    "slice": 11,
+    "outset": 3,
+    "fps": 8
+  },
+  "icons": {
+    "toggleOn": "toggle-on.png",
+    "toggleOff": "toggle-off.png"
+  }
+}
