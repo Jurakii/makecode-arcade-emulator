@@ -11,7 +11,7 @@ const { execFile } = require("child_process");
 const crypto = require("crypto");
 const { RequestCache } = require("./cache");
 const { readLocalProject, ProjectError } = require("./local-project");
-const { initUpdater, updateState, installUpdate, checkForUpdatesNow } = require("./updater");
+const { initUpdater, updateState, installUpdate, checkForUpdatesNow, skipInstallOnQuit } = require("./updater");
 
 const ARCADE = "https://arcade.makecode.com";
 const OFFLINE = process.argv.includes("--offline");   // cache only, for testing offline play
@@ -478,7 +478,7 @@ ipcMain.handle("system:power", (_e, action) => new Promise(resolve => {
   if (process.platform !== "win32") return resolve({ ok: false, error: "This is only supported on Windows." });
   execFile("shutdown", [flag, "/t", "0"], err => {
     if (err) resolve({ ok: false, error: `Couldn't ${action === "restart" ? "restart" : "shut down"}: ${err.message.split("\n")[0]}` });
-    else { resolve({ ok: true }); app.quit(); }
+    else { resolve({ ok: true }); skipInstallOnQuit(); app.quit(); }
   });
 }));
 
@@ -491,6 +491,7 @@ app.whenReady().then(() => {
   applyLoginItem(getSettings().startWithWindows);
   initUpdater({
     offline: OFFLINE,
+    dataDir,
     onChange: state => send("update:status", state),
     autoCheckEnabled: () => getSettings().autoUpdate
   });

@@ -112,15 +112,21 @@
 
   // Version pill, download progress, and the restart button once an update is ready.
   // (A ready update also installs by itself the next time the app is closed.)
+  // u.bridge marks the move to 1.3, the Rust port (see bridge.js in the app).
   function showUpdate(u) {
     const pill = $("update-status");
     const button = $("update-button");
-    button.hidden = u.status !== "ready";
-    if (u.status === "downloading") pill.textContent = `Downloading v${u.newVersion}… ${u.percent || 0}%`;
-    else if (u.status === "ready") pill.textContent = `v${u.newVersion} ready`;
+    const name = u.bridge ? `v${u.newVersion} (new app)` : `v${u.newVersion}`;
+    button.hidden = u.status !== "ready" && u.status !== "manual";
+    if (u.status === "downloading") pill.textContent = `Downloading ${name}… ${u.percent || 0}%`;
+    else if (u.status === "ready") pill.textContent = `${name} ready`;
+    else if (u.status === "manual") pill.textContent = `${name} available`;
     else pill.textContent = `v${u.version}`;
-    if (u.status === "ready") button.textContent = `Restart to update`;
-    pill.title = u.status === "error" ? `Update check failed: ${u.error}` : "";
+    if (u.status === "ready") button.textContent = u.bridge ? `Restart to install v${u.newVersion}` : "Restart to update";
+    if (u.status === "manual") button.textContent = `Download v${u.newVersion}`;
+    pill.title = u.status === "error" ? `Update check failed: ${u.error}`
+      : u.bridge ? `Version ${u.newVersion} is the rebuilt Arcade Player. Your games, controls and settings carry over.`
+      : "";
   }
 
   function tick(now) {
@@ -572,7 +578,7 @@
       advanced.append(settingRow(key, label, desc, on ? "On" : "Off", () => toggleSetting(key), on));
     }
     general.append(settingRow("check-updates", "Check for updates now",
-      "Installed copies also check every few hours and install a new version on the next restart.",
+      "Installed copies also check every few hours and install a new version on the next restart, including the move to version 1.3.",
       "Check", checkUpdatesNow));
     general.append(settingRow("controls", "Controls",
       "Keyboard and controller bindings, and which controller each player uses.", "Open", openControls));

@@ -12,7 +12,7 @@ Settings are saved to `settings.json` in the data folder (`%APPDATA%\arcade-desk
 | `startFullscreen` | Start full screen | off | Opens the window full screen. F11 still toggles it while running. Ignored in `--kiosk`, which is always full screen. |
 | `hideTips` | Hide tips | off | Hides every instruction line (anything marked `tip`). The page sets a `hide-tips` class on `<body>`. |
 | `saveMissingOnStart` | Save missing games at startup | on | 15 seconds after launch, runs the same job as **Run Save For Offline** for every game not yet saved. |
-| `autoUpdate` | Check for updates automatically | on | Turns off the 5-second and 6-hourly timed update checks. "Check for updates now" still works. |
+| `autoUpdate` | Check for updates automatically | on | Turns off the 5-second and 6-hourly timed update checks, including the check for 1.3. "Check for updates now" still works. |
 | `verbose` | Verbose (Advanced section) | off | Game cards show their offline status and source file as text. Off shows a dot before the title: green = ready offline, yellow = not saved yet (pulses while saving). |
 
 Two actions sit next to them:
