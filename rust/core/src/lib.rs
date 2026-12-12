@@ -7,4 +7,5 @@ pub mod project;
 pub mod proxy;
 pub mod store;
 pub mod themes;
+pub mod update;
 pub use reqwest;

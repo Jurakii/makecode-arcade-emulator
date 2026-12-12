@@ -1,0 +1,148 @@
+# Builds the Rust port (rust/, 1.3 and later) and publishes it as a GitHub Release.
+# Installed 1.3 copies update from these releases, and so do 1.2.6 copies (their bridge picks
+# the installer from arcade-player-bridge.json). See desktop/UPDATING-TO-1.3.md.
+#
+# Start a release either way:
+#   - Actions tab -> "Release (1.3)" -> "Run workflow", enter a version such as 1.3.0
+#   - or push a tag: git tag v1.3.0 && git push origin v1.3.0
+name: Release (1.3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 1.3.0 (1.3.0 or higher, and higher than the last release)"
+        required: true
+  push:
+    tags:
+      - "v1.3*"
+      - "v1.[4-9]*"
+      - "v1.[1-9][0-9]*"
+      - "v[2-9]*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then v="$INPUT_VERSION"; else v="$GITHUB_REF_NAME"; fi
+          v="${v#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$v' isn't a version like 1.3.0"
+            exit 1
+          fi
+          if [ "$(printf '%s\n' "$v" 1.3.0 | sort -V | head -1)" != "1.3.0" ]; then
+            echo "::error::$v is below 1.3.0: 1.2.x is the Electron app, released by release.yml."
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Create the tag (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Tag v$VERSION already exists. Pick a new version."
+            exit 1
+          fi
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-windows-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-windows-
+
+      # The app's version comes from the workspace's Cargo.toml; set it from the tag for this build only.
+      - name: Set the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed -i -E "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
+          grep -m1 '^version' Cargo.toml
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Install the Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Build the installer
+        working-directory: rust/app
+        run: tauri build --bundles nsis
+
+      # Fixed names: GitHub would turn the space in "Arcade Player_1.3.0_x64-setup.exe" into a dot.
+      # The manifest tells 1.2.6's bridge which file to install and where 1.3 ends up, so it can
+      # start 1.3 afterwards (Tauri's per-user installer puts it in %LOCALAPPDATA%\Arcade Player).
+      - name: Collect the files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p ../dist
+          files=(target/release/bundle/nsis/*-setup.exe)
+          if [ "${#files[@]}" -ne 1 ] || [ ! -f "${files[0]}" ]; then
+            echo "::error::Expected one NSIS installer, found: ${files[*]}"
+            exit 1
+          fi
+          setup="Arcade-Player-Setup-$VERSION.exe"
+          cp "${files[0]}" "../dist/$setup"
+          sha=$(sha256sum "../dist/$setup" | cut -d' ' -f1)
+          cat > ../dist/arcade-player-bridge.json <<EOF
+          {
+            "windows": {
+              "installer": "$setup",
+              "sha256": "$sha",
+              "args": ["/S"],
+              "launch": "%LOCALAPPDATA%\\\\Arcade Player\\\\arcade-player.exe"
+            }
+          }
+          EOF
+          cat ../dist/arcade-player-bridge.json
+          ls -la ../dist
+
+      # Upload into a draft and publish only when every file is in, so installed copies never
+      # see a release without its installer.
+      - name: Upload to a draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists; uploading into it."
+          else
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "Arcade Player $VERSION" --generate-notes
+          fi
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" --clobber ../dist/*
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest

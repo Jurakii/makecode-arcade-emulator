@@ -502,7 +502,8 @@
     ["startFullscreen", "Start full screen", "Opens the window full screen. F11 still toggles it."],
     ["hideTips", "Hide tips", "Hides all the instructions for a cleaner look."],
     ["saveMissingOnStart", "Save missing games at startup", "Retries any game that isn't saved for offline yet, shortly after the app starts."],
-    ["redownloadOnStart", "Redownload games at startup", "Downloads every game again shortly after the app starts, to pick up changes. Games MakeCode no longer has are kept."]
+    ["redownloadOnStart", "Redownload games at startup", "Downloads every game again shortly after the app starts, to pick up changes. Games MakeCode no longer has are kept."],
+    ["autoUpdate", "Check for updates automatically", "Looks for a new version on GitHub Releases every few hours."]
   ];
 
   const ADVANCED_TOGGLES = [
@@ -582,7 +583,7 @@
       advanced.append(settingRow(key, label, desc, on ? "On" : "Off", () => toggleSetting(key), on));
     }
     general.append(settingRow("check-updates", "Check for updates now",
-      "Automatic updates for 1.3 aren't set up yet. New versions are on GitHub Releases.",
+      "Looks for a new version on GitHub now. It downloads in the background and installs when the app closes.",
       "Check", checkUpdatesNow));
     general.append(settingRow("controls", "Controls",
       "Keyboard and controller bindings, and which controller each player uses.", "Open", openControls));
@@ -679,7 +680,7 @@
   async function checkUpdatesNow() {
     settingsMsg("Checking for updates…");
     const started = await window.player.checkForUpdates();
-    settingsMsg(started ? "" : "Automatic updates for 1.3 aren't set up yet. Get new versions from the GitHub Releases page.");
+    settingsMsg(started ? "Checking… the version label at the top shows the result." : "Updates only run in the installed app, and not in offline mode.");
   }
 
   function redownloadLabel() {

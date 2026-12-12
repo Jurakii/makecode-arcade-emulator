@@ -11,7 +11,7 @@ use arcade_core::games::{self, Lookup, RefreshResult};
 use arcade_core::proxy::{self, ProxyConfig, ProxyEvent, ProxyHandle};
 use arcade_core::store::{Game, Store};
 use arcade_core::project::{self, ProjectError};
-use arcade_core::{migrate, themes};
+use arcade_core::{migrate, themes, update};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -39,6 +39,19 @@ struct App {
     queued: Mutex<HashSet<String>>,
     saving_all: AtomicBool,
     redownloading: AtomicBool,
+    updates: Updates,
+}
+
+/// Self-update state (see arcade-core's update module).
+#[derive(Default)]
+struct Updates {
+    state: Mutex<update::State>,
+    /// A downloaded, checked installer.
+    ready: Mutex<Option<(update::Plan, PathBuf)>>,
+    busy: AtomicBool,
+    launched: AtomicBool,
+    /// Off when the app closes for Shut down / Restart this PC: the installer would be cut off.
+    install_on_quit: AtomicBool,
 }
 
 type State<'a> = tauri::State<'a, Arc<App>>;
@@ -520,14 +533,144 @@ fn app_quit(app: AppHandle) {
     app.exit(0);
 }
 
-#[tauri::command]
-fn update_get(app: AppHandle) -> Value {
-    json!({ "status": "disabled", "version": app.package_info().version.to_string() })
+// ---------- updates ----------
+
+const UPDATE_FIRST_CHECK: Duration = Duration::from_secs(5);
+const UPDATE_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Installed Windows builds update themselves. A dev build only does with ARCADE_UPDATE_FEED
+/// set (for testing), and then installs only on Windows.
+fn updates_enabled(offline: bool) -> bool {
+    !offline && ((cfg!(windows) && !cfg!(debug_assertions)) || std::env::var_os("ARCADE_UPDATE_FEED").is_some())
+}
+
+fn set_update(app: &AppHandle, f: impl FnOnce(&mut update::State)) {
+    let state = app.state::<Arc<App>>();
+    let snapshot = {
+        let mut u = state.updates.state.lock().unwrap();
+        f(&mut u);
+        u.clone()
+    };
+    let _ = app.emit("update:state", snapshot);
+}
+
+/// Looks for a newer release and downloads its installer. The update installs when the person
+/// presses "Restart to update", or the next time the app closes normally.
+async fn check_for_update(app: AppHandle) {
+    let state = app.state::<Arc<App>>().inner().clone();
+    let u = &state.updates;
+    if !updates_enabled(state.offline) || u.ready.lock().unwrap().is_some() || u.busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    set_update(&app, |s| {
+        s.status = "checking".into();
+        s.error = None;
+    });
+    let result: Result<Option<update::Plan>, String> = async {
+        let releases = update::fetch_releases(&state.http).await?;
+        let current = app.package_info().version.to_string();
+        let Some((version, release)) = update::newer_release(&releases, &current) else { return Ok(None) };
+        let manifest = match release.assets.iter().find(|a| a.name == update::MANIFEST_ASSET) {
+            Some(a) => Some(
+                update::fetch_json::<update::Manifest>(&state.http, &a.browser_download_url)
+                    .await
+                    .map_err(|e| format!("Couldn't read {}: {e}", update::MANIFEST_ASSET))?,
+            ),
+            None => None,
+        };
+        let plan = update::plan_install(&version, release, manifest.as_ref())?;
+        let dir = std::env::temp_dir().join("arcade-player-update");
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let file = dir.join(&plan.file_name);
+        let v = plan.version.clone();
+        set_update(&app, |s| {
+            s.status = "downloading".into();
+            s.new_version = Some(v.clone());
+            s.percent = Some(0);
+        });
+        let mut last = 0;
+        let progress_app = app.clone();
+        update::download_verified(&state.http, &plan, &file, |p| {
+            if p != last {
+                last = p;
+                set_update(&progress_app, |s| s.percent = Some(p));
+            }
+        })
+        .await?;
+        *u.ready.lock().unwrap() = Some((plan.clone(), file));
+        Ok(Some(plan))
+    }
+    .await;
+    match result {
+        Ok(Some(plan)) => set_update(&app, |s| {
+            s.status = "ready".into();
+            s.new_version = Some(plan.version);
+            s.percent = None;
+        }),
+        Ok(None) => set_update(&app, |s| s.status = "current".into()),
+        Err(e) => set_update(&app, |s| {
+            s.status = "error".into();
+            s.error = Some(e);
+            s.percent = None;
+        }),
+    }
+    u.busy.store(false, Ordering::SeqCst);
+}
+
+/// Starts the script that installs the downloaded update once this app has exited.
+fn launch_update(state: &App) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("Updates install only on Windows.".into());
+    }
+    let ready = state.updates.ready.lock().unwrap().clone();
+    let Some((plan, installer)) = ready else { return Err("No update is ready.".into()) };
+    if state.updates.launched.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let run = || -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(err)?;
+        let script = update::install_script(std::process::id(), &installer, &plan.args, &exe)?;
+        let path = installer.with_file_name("install-update.cmd");
+        std::fs::write(&path, script).map_err(err)?;
+        let mut cmd = std::process::Command::new(std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into()));
+        cmd.args(["/d", "/c"]).arg(&path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
+        }
+        cmd.spawn().map_err(err)?;
+        Ok(())
+    };
+    run().inspect_err(|_| state.updates.launched.store(false, Ordering::SeqCst))
 }
 
 #[tauri::command]
-fn update_check() -> bool {
-    false
+fn update_get(state: State) -> Value {
+    serde_json::to_value(state.updates.state.lock().unwrap().clone()).unwrap_or_default()
+}
+
+/// "Check for updates now". False when updates don't run here (dev build, offline mode).
+#[tauri::command]
+fn update_check(app: AppHandle, state: State) -> bool {
+    if !updates_enabled(state.offline) {
+        return false;
+    }
+    tauri::async_runtime::spawn(check_for_update(app));
+    true
+}
+
+#[tauri::command]
+fn update_install(app: AppHandle, state: State) -> Value {
+    match launch_update(&state) {
+        Ok(()) => {
+            app.exit(0);
+            json!({ "ok": true })
+        }
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
 }
 
 /// Settings -> Shut down / Restart this PC (the page asks for a second press first).
@@ -543,6 +686,7 @@ fn system_power(app: AppHandle, action: String) -> Value {
     }
     match std::process::Command::new("shutdown").args([flag, "/t", "0"]).status() {
         Ok(s) if s.success() => {
+            app.state::<Arc<App>>().updates.install_on_quit.store(false, Ordering::SeqCst);
             app.exit(0);
             json!({ "ok": true })
         }
@@ -670,7 +814,14 @@ fn main() {
                 queued: Mutex::new(HashSet::new()),
                 saving_all: AtomicBool::new(false),
                 redownloading: AtomicBool::new(false),
+                updates: Updates::default(),
             });
+            {
+                let mut u = state.updates.state.lock().unwrap();
+                u.version = app.package_info().version.to_string();
+                u.status = if updates_enabled(offline) { "idle" } else { "disabled" }.into();
+                state.updates.install_on_quit.store(true, Ordering::SeqCst);
+            }
             app.manage(state.clone());
 
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -700,6 +851,19 @@ fn main() {
             });
 
             apply_login_item(app.handle(), settings.start_with_windows);
+            if updates_enabled(offline) {
+                // The "automatic updates" setting gates the timed checks; a manual check always runs.
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(UPDATE_FIRST_CHECK).await;
+                    loop {
+                        if handle.state::<Arc<App>>().store.settings().auto_update {
+                            check_for_update(handle.clone()).await;
+                        }
+                        tokio::time::sleep(UPDATE_EVERY).await;
+                    }
+                });
+            }
             if !offline {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
@@ -737,8 +901,21 @@ fn main() {
             app_quit,
             update_get,
             update_check,
+            update_install,
             system_power
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Arcade Player");
+        .build(tauri::generate_context!())
+        .expect("error while starting Arcade Player")
+        .run(|app, event| {
+            // A downloaded update installs when the app closes normally, as in 1.2.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<Arc<App>>() {
+                    if state.updates.install_on_quit.load(Ordering::SeqCst) && state.updates.ready.lock().unwrap().is_some() {
+                        if let Err(e) = launch_update(&state) {
+                            log::warn!("update not installed: {e}");
+                        }
+                    }
+                }
+            }
+        });
 }

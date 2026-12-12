@@ -79,8 +79,8 @@
 
     getUpdate: () => invoke("update_get"),
     checkForUpdates: () => invoke("update_check"),
-    installUpdate: () => Promise.resolve(false),
-    onUpdate: () => {},
+    installUpdate: () => invoke("update_install"),
+    onUpdate: fn => listen("update:state", e => fn(e.payload)),
 
     onKey: fn => keyListeners.push(fn),
     onClearInput: fn => clearListeners.push(fn),

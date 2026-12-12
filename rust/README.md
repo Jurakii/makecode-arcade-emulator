@@ -77,8 +77,8 @@ cargo run -p arcade-player
 | Redownload games (keeps games MakeCode no longer has) | New |
 | Adding games from files (`.png`, `.uf2`, `.hex`, `.zip`, `.mkcd`, `.ts`, folders, drag and drop) | Ported (`core/src/project.rs`, from 1.2's `local-project.js`) |
 | Thumbnails for local games | Ported: the game's opening screen, or the picture itself for a `.png` save |
-| Auto-update for 1.3+ | Not yet (planned: Tauri's updater) |
-| Release workflow and `arcade-player-bridge.json` for 1.2.6 | Not yet. The CI build makes the installer but doesn't publish it |
+| Auto-update for 1.3+ | Ported. Same rules as 1.2.6's bridge: GitHub Releases, SHA-256 checked, installs on restart or close (`core/src/update.rs`) |
+| Release workflow and `arcade-player-bridge.json` for 1.2.6 | Ported (`.github/workflows/release-rust.yml`) |
 
 ## Tested so far
 
@@ -89,6 +89,7 @@ cargo run -p arcade-player
   - theme lookup with path checks;
   - the 1.2 uninstall plan;
   - script injection and the host rules;
+  - update rules: picking the newest published release, the installer and its hash, refusing unsafe names and arguments, the install script, and a download that fails its hash check;
   - reading projects from a folder, a zip with a top folder, an editor `.png`, a `.uf2`, plain and LZMA `.mkcd`, and a lone `.ts`, and refusing a plain picture or a `pxt.json` that points outside its folder.
 - **Proxy with real Chromium, against a fake MakeCode server:**
   - the pinned key is accepted, the scripts are injected and CSP headers are dropped;
@@ -96,7 +97,27 @@ cargo run -p arcade-player
   - the hidden loader's "ready" report comes through;
   - a deleted game keeps playing from the cache, and offline mode plays from the cache alone;
   - a local game plays from its saved copy, and its opening screen is saved as its thumbnail before "ready" is reported.
+- **Updates against a local release feed:** the app picks the newer release, reads its manifest, downloads the installer, checks the SHA-256 and offers **Restart to update**. The release workflow's manifest step was run locally, and 1.2.6's `bridge.js` accepts its output.
 - **The app on Linux (Xvfb):** adding a `.ts` file through **Open file…**, the library, the Settings screen, switching between the three Flat themes and redownloading while offline (nothing removed).
 - **Chromium at a 1600×1000 viewport and scale 1** (what Windows at 125% becomes after the zoom): every themed edge and box falls on whole art pixels.
 
-**Not tested yet:** anything on Windows itself. That includes WebView2 accepting the proxy switches, the page zoom, a real game from MakeCode, the installer and the hand-over from 1.2.6.
+**Not tested yet:** anything on Windows itself. That includes WebView2 accepting the proxy switches, the page zoom, a real game from MakeCode, the installer, the hand-over from 1.2.6, running an update, and dropping files on the window (Tauri gives their paths; this can't be simulated under Xvfb).
+
+## Releasing
+
+Run **Actions → Release (1.3) → Run workflow** with a version such as `1.3.0`, or push a `v1.3.0` tag. The workflow (`.github/workflows/release-rust.yml`):
+
+1. sets the workspace version from the tag, runs the tests, and builds the NSIS installer on Windows;
+2. uploads `Arcade-Player-Setup-<version>.exe` and `arcade-player-bridge.json` into a draft release;
+3. publishes the release once both files are in.
+
+The manifest names the installer, its SHA-256, the silent switch (`/S`) and where the app lands (`%LOCALAPPDATA%\Arcade Player\arcade-player.exe`). 1.2.6 copies use it to install 1.3 and start it. 1.3 copies use the same release to update themselves.
+
+## Updates
+
+Installed 1.3 copies check GitHub Releases 5 seconds after starting and then every 6 hours, while **Check for updates automatically** is on. **Check for updates now** always checks. A newer release's installer is downloaded to `%TEMP%\arcade-player-update\` and checked against the SHA-256 in the manifest, or GitHub's digest for the file. Nothing is installed without a matching hash. **Restart to update**, or the next normal close, starts a small script. It waits for the app to exit, runs the installer silently and starts the app again. Closing for **Shut down / Restart this PC** doesn't install.
+
+This doesn't use Tauri's updater, which needs a signing key kept as a repository secret. As with 1.2's electron-updater, the trust is in this repository's GitHub Releases.
+
+To test without publishing, serve a releases JSON (the GitHub API's shape) and the files, and start the app with `ARCADE_UPDATE_FEED=http://127.0.0.1:8766/releases.json`. A debug build checks for updates only when this is set, and installs only on Windows.
+

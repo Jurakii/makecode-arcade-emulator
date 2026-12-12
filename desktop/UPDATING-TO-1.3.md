@@ -94,4 +94,4 @@ This also works from `npm start`. Pressing the button only installs on Windows.
 
 ## Releasing 1.3
 
-`.github/workflows/release.yml` builds the Electron app. Don't use it for 1.3: a `v1.3.0` tag would build and publish Electron 1.3.0. The Rust port needs its own release workflow. That workflow should upload into a draft and publish only when every file is in. Otherwise 1.2.6 copies could see the release before the installer is there, show "The release has no Windows installer", and try again 6 hours later.
+`.github/workflows/release.yml` builds the Electron app and refuses versions 1.3.0 and up. Release 1.3 with **Release (1.3)** (`.github/workflows/release-rust.yml`; see [rust/README.md](../rust/README.md#releasing)). It uploads `Arcade-Player-Setup-<version>.exe` and an `arcade-player-bridge.json` with the installer's name, SHA-256, `/S` and the `launch` path `%LOCALAPPDATA%\Arcade Player\arcade-player.exe`. It publishes the release only once both files are in.
