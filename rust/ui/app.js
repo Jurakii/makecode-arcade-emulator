@@ -615,7 +615,7 @@
     const current = themes.find(t => t.id === (settings.theme || window.ArcadeTheme.fallback));
     look.append(settingRow("theme", "Theme",
       `${themes.length} installed. Add more by putting a theme folder in ${info.dataDir}${info.platform === "windows" ? "\\" : "/"}themes.`,
-      current ? current.name : (settings.theme || "Night"), nextTheme));
+      current ? current.name : (settings.theme || "Flat Blue"), nextTheme));
     const k = window.ArcadeTheme.scale();
     look.append(settingRow("ui-scale", "Interface size",
       "How many screen pixels each pixel of the theme takes. Auto picks the largest whole number that fits the window.",

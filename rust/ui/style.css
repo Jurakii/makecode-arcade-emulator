@@ -2,17 +2,11 @@
    --px is k device pixels (theme.js), so nothing is ever scaled by a fraction. Panels, cards,
    buttons, inputs and pills are 9-slice images from the theme (border-image). */
 
+/* Press Start 2P (SIL Open Font License, see fonts/OFL.txt). Drawn on an 8-pixel grid, so at
+   8 art pixels (the default size) every stroke is a whole art pixel, like the theme art. */
 @font-face {
-  font-family: "Pixelify Sans";
-  src: url("fonts/PixelifySans-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-  font-weight: 400 700;
-}
-@font-face {
-  font-family: "Pixelify Sans";
-  src: url("fonts/PixelifySans-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-  font-weight: 400 700;
+  font-family: "Press Start 2P";
+  src: url("fonts/PressStart2P.ttf") format("truetype");
 }
 
 :root {
@@ -147,7 +141,7 @@ button.primary:active, .tabs button[aria-selected="true"]:active { --bw-t: var(-
 
 /* ---------- layout ---------- */
 
-.view { max-width: calc(var(--px) * 560); margin: 0 auto; padding: calc(var(--px) * 8) calc(var(--px) * 10) calc(var(--px) * 16); }
+.view { max-width: calc(var(--px) * 640); margin: 0 auto; padding: calc(var(--px) * 8) calc(var(--px) * 10) calc(var(--px) * 16); }
 
 .bar { display: flex; align-items: center; gap: calc(var(--px) * 4); flex-wrap: wrap; margin-bottom: calc(var(--px) * 6); }
 .bar h1 { font-size: calc(var(--text) * 2); line-height: calc(var(--line) * 2); margin: 0; }
@@ -171,12 +165,14 @@ button.primary:active, .tabs button[aria-selected="true"]:active { --bw-t: var(-
   padding: 0;
   display: grid;
   /* Fixed-width columns: a fraction-of-a-pixel column width would smear the card edges. */
-  grid-template-columns: repeat(auto-fill, calc(var(--px) * 110));
+  grid-template-columns: repeat(auto-fill, calc(var(--px) * 140));
   gap: calc(var(--px) * 6);
 }
-.game-item { position: relative; }
+.game-item { position: relative; display: flex; } /* cards in a row share a height */
 .game {
-  display: block;
+  display: flex; /* a button centres a block child; a column keeps the thumbnail at the top */
+  flex-direction: column;
+  justify-content: flex-start;
   width: 100%;
   padding: 0;
   text-align: left;
@@ -194,7 +190,7 @@ button.primary:active, .tabs button[aria-selected="true"]:active { --bw-t: var(-
 .game img, .game .thumb-empty {
   display: block;
   width: 100%;
-  height: calc(var(--px) * 80); /* about 4:3, in whole art pixels */
+  height: calc(var(--px) * 102); /* about 4:3, in whole art pixels */
   object-fit: contain;
   image-rendering: pixelated;
   background: #000;
@@ -211,7 +207,7 @@ button.primary:active, .tabs button[aria-selected="true"]:active { --bw-t: var(-
   width: calc(var(--px) * 4);
   height: calc(var(--px) * 4);
   margin-right: calc(var(--px) * 3);
-  vertical-align: calc(var(--px) * 0);
+  vertical-align: calc(var(--px) * 2); /* middle of an 8-pixel capital */
 }
 .status-dot.ready { background: var(--c-ok); }
 .status-dot.pending, .status-dot.saving { background: var(--c-warn); }

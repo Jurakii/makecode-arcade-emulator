@@ -4,14 +4,13 @@ Each folder here is a theme that ships with Arcade Player 1.3. **Settings → Ap
 
 | Folder | What it is |
 |---|---|
-| `night/`, `day/` | Built-in themes, drawn by `make-builtin.py` |
-| `incoming/` | **Upload a UI pack here.** Its images get sliced into themes from here |
+| `flat-blue/` (default), `flat-grey/`, `flat-orange/` | Built from the *01 Flat Theme* pixel-art UI pack: the panel frame, slot, button, input field, label bar, bar fill, the animated select brackets and the toggle icons. The primary buttons are the pack's button recoloured to each theme's colour |
 
-## Uploading a pixel-art UI pack
+The font is [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) by CodeMan38, under the SIL Open Font License (`ui/fonts/OFL.txt`). Its 8×8 glyphs land on exactly k×k screen pixels per font pixel.
 
-Upload the pack, as a zip or as its folders, into `rust/themes/incoming/`. On GitHub: open the branch, go to `rust/themes/incoming/`, then **Add file → Upload files**. Each theme in the pack becomes a folder next to `night/`, with a `theme.json` that gives the slice lines for each panel and button.
+## Adding a theme
 
-Check that the pack's license allows the images to be shipped inside an app. If the repository is public, the license must also allow them to be in a public repository.
+Make a folder with the images and a `theme.json` (below), then put it in `<data folder>\themes\` to try it, or in `rust/themes/` to ship it. Check that the art's license allows it to be shipped inside an app, and, since the repository is public, to be in a public repository.
 
 ## How a theme is drawn
 
@@ -41,10 +40,10 @@ So a big panel and a small button show pixels of the same size. Element widths a
 
 ```json
 {
-  "name": "Night",
+  "name": "My theme",
   "author": "Who drew it",
   "dark": true,
-  "font": { "family": "Pixelify Sans", "size": 8, "lineHeight": 12 },
+  "font": { "family": "Press Start 2P", "size": 8, "lineHeight": 12 },
   "colors": {
     "background": "#14141c", "text": "#f2f2f2", "muted": "#9a9ab4", "accent": "#ff8c1a",
     "accentText": "#1b1006", "ok": "#6ee04a", "warn": "#ffd23f", "danger": "#e8424b", "line": "#34344a"
@@ -55,7 +54,9 @@ So a big panel and a small button show pixels of the same size. Element widths a
     "button":        { "image": "ui.png", "rect": [0, 32, 10, 12], "slice": [2, 2, 4, 2], "padding": [1, 5, 1, 5] },
     "buttonFocus":   { "image": "ui.png", "rect": [10, 32, 10, 12], "slice": [2, 2, 4, 2] },
     "buttonPrimary": { "image": "ui.png", "rect": [20, 32, 10, 12], "slice": [2, 2, 4, 2], "text": "#ffffff" }
-  }
+  },
+  "focus": { "frames": ["select-1.png", "select-2.png"], "slice": 11, "outset": 3, "fps": 8 },
+  "icons": { "toggleOn": "toggle-on.png", "toggleOff": "toggle-off.png" }
 }
 ```
 
@@ -63,31 +64,26 @@ All sizes are in art pixels.
 
 | Field | Meaning |
 |---|---|
-| `font.family` / `font.file` | A font name, or a font file in the theme folder (`.ttf`, `.otf`, `.woff2`). The default is the bundled Pixelify Sans |
+| `font.family` / `font.file` | A font name, or a font file in the theme folder (`.ttf`, `.otf`, `.woff2`). The default is the bundled Press Start 2P |
 | `font.size`, `font.lineHeight` | Text size and line height, in art pixels. Headings are twice the size |
-| `colors` | Text and status colours. Anything left out falls back to Night's colours |
+| `colors` | Text and status colours. Anything left out falls back to built-in defaults. `labelOk`, `labelWarn` colour the status labels' text, and `cardDanger` the "missing" note on a card |
 | `background.image` | Tiled behind everything, at k× |
 | `parts.<name>.image` | Image file in the theme folder |
 | `parts.<name>.rect` | `[x, y, w, h]`: use only this rectangle of the image. Use this for a pack that is one sprite sheet |
 | `parts.<name>.slice` | Where to cut, measured in from each side: `[top, right, bottom, left]`, or one number for all four. Default: a third of the image |
 | `parts.<name>.padding` | Space between the slice lines and the content, in addition to the slices |
 | `parts.<name>.edges` | `"stretch"` (default) or `"repeat"` |
-| `parts.<name>.text` | Text colour on this part |
+| `parts.<name>.text`, `parts.<name>.muted` | Text colour, and secondary-text colour, on this part |
+| `focus.frames` | Optional. Images drawn around the focused element as brackets, as frames of an animation. Each is 9-sliced with `focus.slice` |
+| `focus.outset`, `focus.fps` | How far the brackets sit outside the element (art pixels), and the frame rate |
+| `icons.toggleOn`, `icons.toggleOff` | Optional. Small images shown before On/Off on toggle settings |
 
 **Parts:**
 - `panel`: header bars, dialogs and controller cards.
 - `card` and `cardFocus`: game cards and settings rows.
-- `button`, `buttonFocus` (also used on hover), `buttonActive` (pressed) and `buttonPrimary`: buttons. `buttonPrimary` is used for the main action and the selected tab.
+- `button`, `buttonFocus` (also used on hover), `buttonActive` (pressed), `buttonPrimary` and `buttonPrimaryActive`: buttons. `buttonPrimary` is used for the main action and the selected tab.
 - `input`: the link box and dropdowns.
 - `pill`: status labels, setting values and key names.
 - `meter`: the exit-hold bar.
 
-A state that's left out uses its base part: `buttonFocus` falls back to `button`.
-
-## Remaking the built-in themes
-
-```bash
-python3 make-builtin.py
-```
-
-It needs Pillow. The colours are at the bottom of the script.
+A state that's left out uses its base part: `buttonFocus` falls back to `button`, `buttonPrimaryActive` to `buttonActive`.

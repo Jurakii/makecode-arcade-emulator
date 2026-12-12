@@ -157,16 +157,16 @@
 
     const font = theme.font || {};
     fontPx = Number(font.size) > 0 ? Number(font.size) : 8;
-    let family = font.family || "Pixelify Sans";
+    let family = font.family || "Press Start 2P";
     if (font.file) {
       family = "theme-" + id;
       try {
         const face = new FontFace(family, `url("${fileUrl(id, font.file)}")`);
         await face.load();
         document.fonts.add(face);
-      } catch (e) { family = "Pixelify Sans"; }
+      } catch (e) { family = "Press Start 2P"; }
     }
-    vars["--font"] = `"${family}", "Pixelify Sans", monospace`;
+    vars["--font"] = `"${family}", "Press Start 2P", monospace`;
     vars["--font-px"] = String(fontPx);
     vars["--line-px"] = String(Number(font.lineHeight) > 0 ? Number(font.lineHeight) : Math.round(fontPx * 1.5));
 

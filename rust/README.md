@@ -16,7 +16,7 @@ Installed 1.2 copies move to 1.3 through the 1.2.6 bridge (see [desktop/UPDATING
 | `core/` | `arcade-core`: everything that doesn't need a window. Data folder (`store.rs`), offline cache (`cache.rs`), share links and redownload rules (`games.rs`), the local proxy (`proxy.rs`) and the scripts it injects (`inject/`), themes (`themes.rs`), and taking over from 1.2 (`migrate.rs`) |
 | `app/` | The Tauri app: windows, commands for the shell page, and hidden "save for offline" loaders (`src/main.rs`) |
 | `ui/` | The shell page. `app.js` and `input.js` come from 1.2. `player-api.js` supplies 1.2's `window.player` API over Tauri, `theme.js` is the theme engine, and `style.css` is the pixel-art styling |
-| `themes/` | Built-in themes, and `incoming/` for UI packs (see [themes/README.md](themes/README.md)) |
+| `themes/` | Built-in themes: Flat Blue, Flat Grey and Flat Orange (see [themes/README.md](themes/README.md)) |
 
 ## How games run
 
@@ -94,7 +94,7 @@ cargo run -p arcade-player
   - a button press reaches the simulator, and key presses come back to the app;
   - the hidden loader's "ready" report comes through;
   - a deleted game keeps playing from the cache, and offline mode plays from the cache alone.
-- **The app on Linux (Xvfb):** the library, the Settings screen, switching themes (Night and Day) and redownloading while offline (nothing removed).
+- **The app on Linux (Xvfb):** the library, the Settings screen, switching between the three Flat themes and redownloading while offline (nothing removed).
 - **Chromium at a 1600×1000 viewport and scale 1** (what Windows at 125% becomes after the zoom): every themed edge and box falls on whole art pixels.
 
 **Not tested yet:** anything on Windows itself. That includes WebView2 accepting the proxy switches, the page zoom, a real game from MakeCode, the installer and the hand-over from 1.2.6.
