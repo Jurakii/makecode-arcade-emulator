@@ -1,0 +1,274 @@
+/* Pixel-art shell. Every length is a whole number of art pixels: calc(var(--px) * n), where
+   --px is k device pixels (theme.js), so nothing is ever scaled by a fraction. Panels, cards,
+   buttons, inputs and pills are 9-slice images from the theme (border-image). */
+
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("fonts/PixelifySans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("fonts/PixelifySans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  font-weight: 400 700;
+}
+
+:root {
+  --px: 2px;
+  --font-px: 8;
+  --line-px: 12;
+  --u: var(--px);
+  --text: calc(var(--px) * var(--font-px));
+  --line: calc(var(--px) * var(--line-px));
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--c-background, #000); }
+body { color: var(--c-text); font-family: var(--font); font-size: var(--text); line-height: var(--line); }
+img, #ui { image-rendering: pixelated; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+b, strong, h1, h2 { font-weight: 600; }
+
+/* Laid out in device pixels; theme.js sets zoom = 1 / devicePixelRatio and the size. */
+#ui {
+  position: fixed;
+  top: 0;
+  left: 0;
+  overflow: auto;
+  background-color: var(--c-background);
+  background-image: var(--bg-img, none);
+  background-size: var(--bg-w, auto) var(--bg-h, auto);
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+}
+
+/* ---------- 9-slice parts ---------- */
+
+.panel-9, .bar, .learn-box, .pad-card {
+  border-style: solid;
+  border-width: var(--panel-bw);
+  border-image: var(--panel-img) var(--panel-slice) / var(--panel-bw) / 0 var(--panel-repeat);
+  padding: var(--panel-pad);
+}
+
+button, select, input { font: inherit; color: inherit; line-height: var(--line); }
+button {
+  border-style: solid;
+  border-width: var(--button-bw);
+  border-image: var(--button-img) var(--button-slice) / var(--button-bw) / 0 var(--button-repeat);
+  padding: var(--button-pad);
+  background: none;
+  cursor: pointer;
+  color: var(--button-text, var(--c-text));
+  white-space: nowrap;
+}
+button:hover, button:focus-visible {
+  border-image: var(--button-focus-img) var(--button-focus-slice) / var(--button-focus-bw) / 0 var(--button-focus-repeat);
+  outline: none;
+}
+button:active {
+  border-image: var(--button-active-img) var(--button-active-slice) / var(--button-active-bw) / 0 var(--button-active-repeat);
+  padding: var(--button-active-pad, var(--button-pad));
+}
+button.primary, .tabs button[aria-selected="true"] {
+  border-image: var(--button-primary-img) var(--button-primary-slice) / var(--button-primary-bw) / 0 var(--button-primary-repeat);
+  color: var(--button-primary-text, var(--c-accent-text));
+  font-weight: 600;
+}
+button.primary:focus-visible, .tabs button[aria-selected="true"]:focus-visible {
+  /* A focused primary button keeps its fill; a 1-art-pixel ring marks the focus. */
+  outline: var(--px) solid var(--c-text);
+  outline-offset: var(--px);
+}
+
+select, input {
+  border-style: solid;
+  border-width: var(--input-bw);
+  border-image: var(--input-img) var(--input-slice) / var(--input-bw) / 0 var(--input-repeat);
+  padding: var(--input-pad);
+  background: none;
+  border-radius: 0;
+}
+select option { background: var(--c-background); color: var(--c-text); }
+select:focus-visible, input:focus-visible { outline: var(--px) solid var(--c-accent); outline-offset: var(--px); }
+
+.pill, .setting-value, .chip, kbd {
+  font-family: inherit;
+  display: inline-block;
+  border-style: solid;
+  border-width: var(--pill-bw);
+  border-image: var(--pill-img) var(--pill-slice) / var(--pill-bw) / 0 var(--pill-repeat);
+  padding: var(--pill-pad);
+}
+
+/* Widths that follow the text would end part-way through a pixel and smear the right edge,
+   so they're rounded up to whole art pixels (Chromium 129+; elsewhere they're left as is). */
+@supports (width: calc-size(fit-content, size)) {
+  button, .pill, .setting-value, .chip, kbd, .bar h1 { width: calc-size(fit-content, round(up, size, var(--px))); }
+}
+
+/* ---------- layout ---------- */
+
+.view { max-width: calc(var(--px) * 560); margin: 0 auto; padding: calc(var(--px) * 8) calc(var(--px) * 10) calc(var(--px) * 16); }
+
+.bar { display: flex; align-items: center; gap: calc(var(--px) * 4); flex-wrap: wrap; margin-bottom: calc(var(--px) * 6); }
+.bar h1 { font-size: calc(var(--text) * 2); line-height: calc(var(--line) * 2); margin: 0; }
+.bar-actions { margin-left: auto; display: flex; gap: calc(var(--px) * 3); flex-wrap: wrap; }
+.pill { color: var(--c-muted); }
+.pill.online { color: var(--c-ok); }
+.pill.offline { color: var(--c-warn); }
+.pill:empty { display: none; }
+
+.add { display: flex; gap: calc(var(--px) * 3); margin-top: calc(var(--px) * 4); }
+.add input { flex: 1; min-width: 0; }
+.local-row { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--px) * 3); margin-top: calc(var(--px) * 4); color: var(--c-muted); }
+.local-hint { flex-basis: 100%; }
+.drop-overlay { display: none; }
+.msg { min-height: var(--line); margin: calc(var(--px) * 3) 0 calc(var(--px) * 6); color: var(--c-muted); }
+.msg.error { color: var(--c-danger); }
+
+.games {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  /* Fixed-width columns: a fraction-of-a-pixel column width would smear the card edges. */
+  grid-template-columns: repeat(auto-fill, calc(var(--px) * 110));
+  gap: calc(var(--px) * 6);
+}
+.game-item { position: relative; }
+.game {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  color: var(--c-text);
+  border-style: solid;
+  border-width: var(--card-bw);
+  border-image: var(--card-img) var(--card-slice) / var(--card-bw) / 0 var(--card-repeat);
+}
+.game:hover, .game:focus-visible {
+  border-image: var(--card-focus-img) var(--card-focus-slice) / var(--card-focus-bw) / 0 var(--card-focus-repeat);
+}
+.game:active { padding: 0; }
+.game img, .game .thumb-empty {
+  display: block;
+  width: 100%;
+  height: calc(var(--px) * 80); /* about 4:3, in whole art pixels */
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #000;
+}
+.game .meta { display: block; padding: calc(var(--px) * 3) calc(var(--px) * 4) calc(var(--px) * 4); }
+.game .title { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.game .badge { display: block; margin-top: var(--px); color: var(--c-muted); }
+.game .badge.ready { color: var(--c-ok); }
+.game .badge.saving { color: var(--c-warn); }
+.game .badge.missing { color: var(--c-danger); }
+/* Square dots: 4 x 4 art pixels. */
+.status-dot {
+  display: inline-block;
+  width: calc(var(--px) * 4);
+  height: calc(var(--px) * 4);
+  margin-right: calc(var(--px) * 3);
+  vertical-align: calc(var(--px) * 0);
+}
+.status-dot.ready { background: var(--c-ok); }
+.status-dot.pending, .status-dot.saving { background: var(--c-warn); }
+.status-dot.saving { animation: pulse 0.5s steps(2) infinite alternate; }
+/* Gone from MakeCode, still playable: a hollow square. */
+.status-dot.missing { box-shadow: inset 0 0 0 var(--px) var(--c-danger); }
+@keyframes pulse { to { opacity: 0.25; } }
+.game .source { display: block; margin-top: var(--px); color: var(--c-muted); overflow-wrap: anywhere; }
+.empty { color: var(--c-muted); padding: calc(var(--px) * 16) 0; text-align: center; }
+.hint { margin-top: calc(var(--px) * 10); color: var(--c-muted); }
+
+/* ---------- game ---------- */
+
+.game-view { position: fixed; inset: 0; background: #000; cursor: none; z-index: 10; }
+.game-view iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  color: #fff;
+  text-align: center;
+  padding: calc(var(--px) * 8);
+  font-size: var(--text);
+  line-height: var(--line);
+}
+.overlay-title { font-size: calc(var(--text) * 2); line-height: calc(var(--line) * 2); font-weight: 600; margin: 0 0 calc(var(--px) * 4); }
+.overlay-sub { color: #aaa; max-width: calc(var(--px) * 300); margin: 0; }
+.exit-meter { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--px) * 3); background: rgba(255, 255, 255, 0.15); }
+.exit-meter span { display: block; height: 100%; width: 0; background: var(--c-accent); }
+
+/* ---------- controls ---------- */
+
+.tabs { display: flex; gap: calc(var(--px) * 3); margin-bottom: calc(var(--px) * 5); flex-wrap: wrap; }
+.player-head { display: flex; align-items: center; gap: calc(var(--px) * 4); flex-wrap: wrap; margin-bottom: calc(var(--px) * 4); }
+.player-head select { min-width: 0; max-width: 100%; flex: 1 1 calc(var(--px) * 120); }
+h2 { font-size: var(--text); margin: calc(var(--px) * 10) 0 calc(var(--px) * 3); color: var(--c-accent); text-transform: uppercase; }
+.note { color: var(--c-muted); margin: calc(var(--px) * 2) 0; }
+
+.bindings { width: 100%; border-collapse: collapse; }
+.bindings th { text-align: left; font-weight: 600; color: var(--c-muted); padding: calc(var(--px) * 2) calc(var(--px) * 3); border-bottom: var(--px) solid var(--c-line); }
+.bindings td { padding: calc(var(--px) * 2) calc(var(--px) * 3); border-bottom: var(--px) solid var(--c-line); vertical-align: middle; }
+.bindings td:first-child { font-weight: 600; width: calc(var(--px) * 60); }
+.bindings td:last-child { text-align: right; width: calc(var(--px) * 44); }
+.chip { margin: var(--px) calc(var(--px) * 2) var(--px) 0; }
+.none { color: var(--c-muted); }
+.live-col { width: calc(var(--px) * 22); }
+.dot { display: inline-block; width: calc(var(--px) * 5); height: calc(var(--px) * 5); box-shadow: inset 0 0 0 var(--px) var(--c-line); }
+.dot.on { background: var(--c-ok); box-shadow: none; }
+
+.pad-monitor { display: grid; gap: calc(var(--px) * 4); }
+.pad-card .pad-name { font-weight: 600; overflow-wrap: anywhere; }
+.pad-card .pad-sub { color: var(--c-muted); }
+.pad-buttons { display: flex; flex-wrap: wrap; gap: calc(var(--px) * 2); margin-top: calc(var(--px) * 2); }
+.pad-buttons span { min-width: calc(var(--px) * 12); text-align: center; padding: 0 var(--px); box-shadow: inset 0 0 0 var(--px) var(--c-line); color: var(--c-muted); }
+.pad-buttons span.on { background: var(--c-ok); color: #000; box-shadow: none; }
+.pad-axes { margin-top: calc(var(--px) * 2); color: var(--c-muted); overflow-wrap: anywhere; }
+
+.learn { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.75); display: flex; align-items: center; justify-content: center; padding: calc(var(--px) * 6); z-index: 5; }
+.learn-box { width: min(calc(var(--px) * 240), 100%); text-align: center; }
+.learn-player { color: var(--c-muted); margin: 0; }
+.learn-prompt { font-size: calc(var(--text) * 2); line-height: calc(var(--line) * 2); font-weight: 600; margin: calc(var(--px) * 2) 0; }
+.learn-detail { color: var(--c-muted); min-height: var(--line); margin: 0 0 calc(var(--px) * 6); }
+.learn-actions { display: flex; gap: calc(var(--px) * 3); justify-content: center; flex-wrap: wrap; }
+
+/* ---------- settings ---------- */
+
+.settings-list { display: grid; gap: calc(var(--px) * 3); }
+.setting-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--px) * 5);
+  text-align: left;
+  white-space: normal;
+  border-image: var(--card-img) var(--card-slice) / var(--card-bw) / 0 var(--card-repeat);
+  border-width: var(--card-bw);
+  padding: calc(var(--px) * 3) calc(var(--px) * 5);
+}
+.setting-row:hover, .setting-row:focus-visible {
+  border-image: var(--card-focus-img) var(--card-focus-slice) / var(--card-focus-bw) / 0 var(--card-focus-repeat);
+}
+.setting-row:active { padding: calc(var(--px) * 3) calc(var(--px) * 5); }
+.setting-text { flex: 1; min-width: 0; }
+.setting-label { display: block; font-weight: 600; }
+.setting-desc { display: block; color: var(--c-muted); font-weight: 400; }
+.setting-value { flex: none; min-width: calc(var(--px) * 40); text-align: center; }
+/* A Remove or Shut down row waiting for its second press. */
+.setting-row.confirm .setting-value { background: var(--c-danger); color: #fff; font-weight: 600; }
+.setting-row[aria-pressed="true"] .setting-value { color: var(--c-ok); font-weight: 600; }
+
+/* "Hide tips" removes every instruction line marked .tip. */
+body.hide-tips .tip { display: none !important; }

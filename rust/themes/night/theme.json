@@ -1,0 +1,20 @@
+{
+  "name": "Night",
+  "author": "Arcade Player (built in)",
+  "dark": true,
+  "font": { "family": "Pixelify Sans", "size": 8, "lineHeight": 12 },
+  "colors": { "background": "#14141c", "text": "#f2f2f2", "muted": "#9a9ab4", "accent": "#ff8c1a", "accentText": "#1b1006", "ok": "#6ee04a", "warn": "#ffd23f", "danger": "#e8424b", "line": "#34344a" },
+  "background": { "image": "background.png" },
+  "parts": {
+    "panel":         { "image": "panel.png",          "slice": [2, 2, 2, 2], "padding": [4, 6, 4, 6] },
+    "card":          { "image": "card.png",           "slice": [2, 2, 2, 2] },
+    "cardFocus":     { "image": "card-focus.png",     "slice": [2, 2, 2, 2] },
+    "button":        { "image": "button.png",         "slice": [2, 2, 4, 2], "padding": [1, 5, 1, 5] },
+    "buttonFocus":   { "image": "button-focus.png",   "slice": [2, 2, 4, 2], "padding": [1, 5, 1, 5] },
+    "buttonActive":  { "image": "button-active.png",  "slice": [2, 2, 4, 2], "padding": [2, 5, 0, 5] },
+    "buttonPrimary": { "image": "button-primary.png", "slice": [2, 2, 4, 2], "padding": [1, 5, 1, 5], "text": "#1b1006" },
+    "input":         { "image": "input.png",          "slice": [2, 2, 2, 2], "padding": [2, 3, 2, 3] },
+    "pill":          { "image": "pill.png",           "slice": [2, 2, 2, 2], "padding": [0, 3, 0, 3] },
+    "meter":         { "image": "meter.png",          "slice": [2, 2, 2, 2] }
+  }
+}

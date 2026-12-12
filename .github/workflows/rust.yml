@@ -1,0 +1,51 @@
+# Builds and tests the Rust port (rust/, version 1.3) on Windows, where it runs.
+# Uploads the installer as a build artifact; it does not publish a release.
+name: Rust (1.3)
+
+on:
+  push:
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-windows-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-windows-
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Install the Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Build the installer
+        working-directory: rust/app
+        run: tauri build --bundles nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arcade-player-1.3-windows
+          path: rust/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

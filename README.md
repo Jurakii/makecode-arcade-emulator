@@ -8,7 +8,8 @@ Goal: play MakeCode Arcade games offline on a desktop emulator with arcade contr
 |---|---|
 | [makecode-arcade-export-research.md](makecode-arcade-export-research.md) | Research on export formats (UF2, HEX, PNG, share JSON, project folder), community emulators, and a recommended container design |
 | [sample-project/main.ts](sample-project/main.ts) | The sample project's code, copied from the editor. It's the full `main.ts`, including the 16x16 sprite literal |
-| [desktop/](desktop/README.md) | **Current prototype.** Electron app that runs Arcade games in the official simulator, from share links or local files (`.png` saves, `.uf2` downloads, project folders, zips). It works offline after a game's first load and maps USB arcade controls (with a Learn screen) |
+| [rust/](rust/README.md) | **Version 1.3, in progress:** the Rust (Tauri) port of the desktop app, with pixel-art themes and a setting to redownload games |
+| [desktop/](desktop/README.md) | **Version 1.2 (current release).** Electron app that runs Arcade games in the official simulator, from share links or local files (`.png` saves, `.uf2` downloads, project folders, zips). It works offline after a game's first load and maps USB arcade controls (with a Learn screen) |
 | [emulator.html](emulator.html) | First prototype: a single-file emulator (canvas, keyboard and gamepad input). It runs the sample project's rules, hand-translated |
 
 Live prototype: https://claude.ai/artifact/UqG5GNMSmGfTDTXMGMKsaN (private to its owner until shared)
